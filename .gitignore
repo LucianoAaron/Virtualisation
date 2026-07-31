@@ -1,0 +1,43 @@
+
+# Unity generated files
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+MemoryCaptures/
+*.csproj
+*.unityproj
+*.sln
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+
+# Visual Studio / Rider / VSCode files
+.vscode/
+.idea/
+*.suo
+*.tmp
+*.user
+*.userosscache
+*.sln.docstates
+
+# Asset meta data should be ignored
+*.pidb.meta
+*.pdb.meta
+
+# Unity LFS & large assets
+*.apk
+*.aab
+*.unitypackage
+*.fbx
+*.obj

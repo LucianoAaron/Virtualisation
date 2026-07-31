@@ -1,0 +1,60 @@
+
+using UnityEngine;
+
+public class ProximityBondingSystem : MonoBehaviour
+{
+    public float bondingDistance = 0.5f; // Distance à laquelle les atomes se lient
+
+    private ElementAssociationManager associationManager;
+    private BondManager bondManager;
+
+    void Start()
+    {
+        associationManager = ElementAssociationManager.Instance;
+        bondManager = BondManager.Instance;
+
+        if (associationManager == null)
+        {
+            Debug.LogError("ProximityBondingSystem: ElementAssociationManager non trouvé.");
+            enabled = false; // Désactive le script s'il manque une dépendance
+        }
+        if (bondManager == null)
+        {
+            Debug.LogError("ProximityBondingSystem: BondManager non trouvé.");
+            enabled = false; // Désactive le script s'il manque une dépendance
+        }
+    }
+
+    void Update()
+    {
+        // Vérifie si deux atomes sont sélectionnés et déplaçables
+        if (associationManager.FirstSelectedAtom != null && associationManager.SecondSelectedAtom != null)
+        {
+            AtomClickable atom1 = associationManager.FirstSelectedAtom;
+            AtomClickable atom2 = associationManager.SecondSelectedAtom;
+
+            // Calcule la distance entre les deux atomes
+            float distance = Vector3.Distance(atom1.transform.position, atom2.transform.position);
+
+            // Si la distance est inférieure au seuil, crée la liaison
+            if (distance <= bondingDistance)
+            {
+                Debug.Log($"Atomes {atom1.elementName} et {atom2.elementName} suffisamment proches. Création de la liaison.");
+                bondManager.CreateBond(atom1, atom2);
+
+                // Réinitialise la sélection après la création de la liaison
+                associationManager.ResetAtomSelection();
+
+                // Désactive les scripts DraggableAtom des atomes liés
+                if (atom1.gameObject.GetComponent<DraggableAtom>() != null)
+                {
+                    Destroy(atom1.gameObject.GetComponent<DraggableAtom>());
+                }
+                if (atom2.gameObject.GetComponent<DraggableAtom>() != null)
+                {
+                    Destroy(atom2.gameObject.GetComponent<DraggableAtom>());
+                }
+            }
+        }
+    }
+}

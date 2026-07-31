@@ -1,0 +1,10 @@
+# ninja log v5
+26	1347	7732917935001778	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	1007ce26d1f20a66
+47	1378	7732917935370559	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	afba2f6099e5a57f
+9	1379	7732917935375628	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	6c3526f3e271555
+57	1391	7732917935496263	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	ad6f9ecce0983027
+66	1481	7732917936411609	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	e04175debe667693
+1	1528	7732917936894413	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	9bb4b802983d5cea
+36	1841	7732917939964830	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	4938fe4f8c61c5d3
+17	1994	7732917941444227	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	b5d524b964e3f1b6
+1994	2169	7732917943332885	C:/Users/Asus TUF Dash F15/Virtual Chimie/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/233v6n28/obj/arm64-v8a/libgame.so	1bc9cca3dfee8cf0

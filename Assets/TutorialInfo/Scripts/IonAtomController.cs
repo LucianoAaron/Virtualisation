@@ -1,0 +1,418 @@
+using UnityEngine;
+using System.Collections;
+
+public class IonAtomController : MonoBehaviour
+{
+    [Header("Propriétés atomiques de base")]
+    public string elementName = "Sodium";
+    public string elementSymbol = "Na";
+    public float electronegativity = 0.9f;      // Échelle de Pauling
+    public int electronsValence = 1;            // Électrons de valence
+    
+    [Header("Propriétés ioniques")]
+    public int chargeFormelle = 0;              // Charge actuelle de l'ion
+    public int[] chargesStables = {1};          // Charges stables possibles
+    public bool estIon = false;                 // État ionique actuel
+    public float rayonAtomique = 1.86f;         // Rayon atomique de base
+    public float rayonIonique = 1.02f;          // Rayon quand ionisé
+    
+    [Header("Couleurs et effets visuels")]
+    [SerializeField] private Color couleurNeutre = Color.white;
+    [SerializeField] private Color couleurCation = Color.red;
+    [SerializeField] private Color couleurAnion = Color.blue;
+    [SerializeField] private Color couleurAttraction = Color.yellow;
+    
+    [Header("Références visuelles")]
+    [SerializeField] private Transform noyau;
+    [SerializeField] private Transform[] couchesElectrons;
+    [SerializeField] private ParticleSystem effetCharge;
+    [SerializeField] private Light lumiereAtome;
+    
+    // État visuel et interaction
+    private bool enModeAttraction = false;
+    private bool peutEtreDeplaceALaSouris = true;
+    private bool estSelectionne = false;
+    private bool estLiePar = false;
+    
+    // Composants Unity
+    private Rigidbody rb;
+    private Camera cameraJeu;
+    private Vector3 offsetSouris;
+    private Material[] materiauxOriginaux;
+    private Renderer[] renderers;
+    private Coroutine animationEnCours;
+
+    void Start()
+    {
+        InitialiserAtome();
+    }
+
+    void InitialiserAtome()
+    {
+        cameraJeu = Camera.main;
+        rb = GetComponent<Rigidbody>();
+        if (rb == null)
+        {
+            rb = gameObject.AddComponent<Rigidbody>();
+        }
+        rb.useGravity = false;
+        rb.drag = 2f;
+        rb.angularDrag = 5f;
+
+        if (GetComponent<Collider>() == null)
+        {
+            SphereCollider col = gameObject.AddComponent<SphereCollider>();
+            col.radius = rayonAtomique;
+            col.isTrigger = false;
+        }
+
+        // Références aux composants visuels
+        if (noyau == null)
+            noyau = transform.Find("Nucleus") ?? transform;
+        
+        if (couchesElectrons == null || couchesElectrons.Length == 0)
+        {
+            RotationCouches[] rotationCouches = GetComponentsInChildren<RotationCouches>();
+            couchesElectrons = new Transform[rotationCouches.Length];
+            for (int i = 0; i < rotationCouches.Length; i++)
+                couchesElectrons[i] = rotationCouches[i].transform;
+        }
+
+        // Configuration de la lumière
+        if (lumiereAtome == null && noyau != null)
+        {
+            lumiereAtome = noyau.GetComponent<Light>();
+            if (lumiereAtome == null)
+            {
+                lumiereAtome = noyau.gameObject.AddComponent<Light>();
+                lumiereAtome.type = LightType.Point;
+                lumiereAtome.range = 4f;
+                lumiereAtome.intensity = 0.5f;
+            }
+        }
+
+        // Sauvegarder matériaux originaux
+        SauvegarderMateriauxOriginaux();
+        AppliquerCouleur(couleurNeutre);
+        
+        // Effet de particules initial
+        if (effetCharge == null)
+        {
+            GameObject particulesObj = new GameObject("EffetCharge");
+            particulesObj.transform.SetParent(transform);
+            particulesObj.transform.localPosition = Vector3.zero;
+            effetCharge = particulesObj.AddComponent<ParticleSystem>();
+            ConfigurerEffetParticules();
+        }
+    }
+
+    void SauvegarderMateriauxOriginaux()
+    {
+        renderers = GetComponentsInChildren<Renderer>();
+        materiauxOriginaux = new Material[renderers.Length];
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i].material != null)
+                materiauxOriginaux[i] = new Material(renderers[i].material);
+        }
+    }
+
+    void Update()
+    {
+        if (peutEtreDeplaceALaSouris && !estLiePar)
+            GererInteractionSouris();
+    }
+
+    void GererInteractionSouris()
+    {
+        if (Input.GetMouseButtonDown(0))
+        {
+            Ray ray = cameraJeu.ScreenPointToRay(Input.mousePosition);
+            if (Physics.Raycast(ray, out RaycastHit hit))
+            {
+                if (hit.transform == transform || hit.transform.IsChildOf(transform))
+                    SelectionnerAtome();
+            }
+        }
+
+        if (Input.GetMouseButtonUp(0) && estSelectionne)
+            DeselectionnerAtome();
+
+        if (estSelectionne && Input.GetMouseButton(0))
+            DeplacerAvecSouris();
+    }
+
+    void SelectionnerAtome()
+    {
+        estSelectionne = true;
+        Ray ray = cameraJeu.ScreenPointToRay(Input.mousePosition);
+        Plane plan = new Plane(Vector3.up, transform.position);
+        if (plan.Raycast(ray, out float distance))
+        {
+            Vector3 pointSouris = ray.GetPoint(distance);
+            offsetSouris = transform.position - pointSouris;
+        }
+        AjouterEffetSelection();
+    }
+
+    void DeselectionnerAtome()
+    {
+        estSelectionne = false;
+        RetirerEffetSelection();
+    }
+
+    void DeplacerAvecSouris()
+    {
+        Ray ray = cameraJeu.ScreenPointToRay(Input.mousePosition);
+        Plane plan = new Plane(Vector3.up, transform.position);
+        if (plan.Raycast(ray, out float distance))
+        {
+            Vector3 nouvellePos = ray.GetPoint(distance) + offsetSouris;
+            if (rb != null)
+                rb.MovePosition(Vector3.Lerp(transform.position, nouvellePos, Time.deltaTime * 8f));
+            else
+                transform.position = Vector3.Lerp(transform.position, nouvellePos, Time.deltaTime * 8f);
+        }
+    }
+
+    void AjouterEffetSelection()
+    {
+        if (lumiereAtome != null)
+            lumiereAtome.intensity = 1.5f;
+        transform.localScale *= 1.1f;
+    }
+
+    void RetirerEffetSelection()
+    {
+        if (lumiereAtome != null)
+            lumiereAtome.intensity = estIon ? 1.0f : 0.5f;
+        transform.localScale /= 1.1f;
+    }
+
+    // ============ MÉTHODES POUR LIAISONS IONIQUES ============
+
+    public void ActiverModeAttraction(bool activer)
+    {
+        enModeAttraction = activer;
+        if (activer)
+            AppliquerCouleur(couleurAttraction);
+        else if (estIon)
+            AppliquerCouleur(chargeFormelle > 0 ? couleurCation : couleurAnion);
+        else
+            AppliquerCouleur(couleurNeutre);
+    }
+
+    public void TransformerEnIon(int nouvelleCharge)
+    {
+        if (animationEnCours != null)
+            StopCoroutine(animationEnCours);
+            
+        animationEnCours = StartCoroutine(AnimerTransformationIonique(nouvelleCharge));
+    }
+
+    IEnumerator AnimerTransformationIonique(int nouvelleCharge)
+    {
+        int ancienneCharge = chargeFormelle;
+        chargeFormelle = nouvelleCharge;
+        estIon = (chargeFormelle != 0);
+        
+        // Animation de changement de taille
+        float tailleInitiale = transform.localScale.x;
+        float nouvelleTaille = estIon ? 
+            (chargeFormelle > 0 ? rayonIonique : rayonAtomique * 1.2f) : 
+            rayonAtomique;
+        nouvelleTaille = nouvelleTaille / rayonAtomique; // Normaliser
+        
+        // Animation de couleur et taille
+        Color couleurInitiale = GetCouleurActuelle();
+        Color nouvelleCouleur = estIon ? 
+            (chargeFormelle > 0 ? couleurCation : couleurAnion) : 
+            couleurNeutre;
+        
+        float dureeAnimation = 1.5f;
+        float tempsEcoule = 0f;
+        
+        while (tempsEcoule < dureeAnimation)
+        {
+            float progression = tempsEcoule / dureeAnimation;
+            
+            // Courbe d'animation non-linéaire
+            float courbe = Mathf.SmoothStep(0f, 1f, progression);
+            
+            // Interpoler la taille
+            float tailleActuelle = Mathf.Lerp(tailleInitiale, nouvelleTaille, courbe);
+            transform.localScale = Vector3.one * tailleActuelle;
+            
+            // Interpoler la couleur
+            Color couleurActuelle = Color.Lerp(couleurInitiale, nouvelleCouleur, courbe);
+            AppliquerCouleur(couleurActuelle);
+            
+            // Effet de lueur pendant la transformation
+            if (lumiereAtome != null)
+            {
+                float intensiteLueur = Mathf.Sin(progression * Mathf.PI) * 2f + 0.5f;
+                lumiereAtome.intensity = intensiteLueur;
+            }
+            
+            tempsEcoule += Time.deltaTime;
+            yield return null;
+        }
+        
+        // Finaliser
+        transform.localScale = Vector3.one * nouvelleTaille;
+        AppliquerCouleur(nouvelleCouleur);
+        
+        if (lumiereAtome != null)
+            lumiereAtome.intensity = estIon ? 1.0f : 0.5f;
+        
+        // Activer l'effet de particules pour les ions
+        ActiverEffetCharge(estIon);
+        
+        // Mettre à jour le collider
+        SphereCollider col = GetComponent<SphereCollider>();
+        if (col != null)
+            col.radius = estIon ? rayonIonique : rayonAtomique;
+    }
+
+    void ConfigurerEffetParticules()
+    {
+        if (effetCharge == null) return;
+        
+        var main = effetCharge.main;
+        main.loop = true;
+        main.startLifetime = 2f;
+        main.startSpeed = 0.5f;
+        main.maxParticles = 20;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        
+        var emission = effetCharge.emission;
+        emission.enabled = false;
+        emission.rateOverTime = 10;
+        
+        var shape = effetCharge.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = 1.5f;
+        
+        var velocityOverLifetime = effetCharge.velocityOverLifetime;
+        velocityOverLifetime.enabled = true;
+        velocityOverLifetime.radial = 1f;
+    }
+
+    void ActiverEffetCharge(bool activer)
+    {
+        if (effetCharge == null) return;
+        
+        var emission = effetCharge.emission;
+        emission.enabled = activer && estIon;
+        
+        if (activer && estIon)
+        {
+            var main = effetCharge.main;
+            Color couleurParticules = chargeFormelle > 0 ? 
+                new Color(1f, 0.3f, 0.3f, 0.7f) : // Rouge pour cation
+                new Color(0.3f, 0.3f, 1f, 0.7f);   // Bleu pour anion
+            main.startColor = couleurParticules;
+        }
+    }
+
+    void AppliquerCouleur(Color couleur)
+    {
+        if (renderers == null) return;
+        
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i] != null && renderers[i].material != null)
+            {
+                renderers[i].material.color = couleur;
+                
+                // Effet émissif pour les ions
+                if (estIon)
+                {
+                    renderers[i].material.EnableKeyword("_EMISSION");
+                    renderers[i].material.SetColor("_EmissionColor", couleur * 0.3f);
+                }
+                else
+                {
+                    renderers[i].material.DisableKeyword("_EMISSION");
+                }
+            }
+        }
+        
+        // Couleur de la lumière
+        if (lumiereAtome != null)
+            lumiereAtome.color = couleur;
+    }
+
+    Color GetCouleurActuelle()
+    {
+        if (renderers != null && renderers.Length > 0 && renderers[0] != null)
+            return renderers[0].material.color;
+        return couleurNeutre;
+    }
+
+    // ============ API PUBLIQUE ============
+
+    public Vector3 GetNoyauPosition() => noyau != null ? noyau.position : transform.position;
+    public Transform GetNoyauTransform() => noyau != null ? noyau : transform;
+    
+    public void BloquerPosition() 
+    { 
+        estLiePar = true;
+        peutEtreDeplaceALaSouris = false;
+        if (rb != null)
+        {
+            rb.isKinematic = true;
+            rb.constraints = RigidbodyConstraints.FreezeAll;
+        }
+    }
+    
+    public void DebloquerPosition() 
+    { 
+        estLiePar = false;
+        peutEtreDeplaceALaSouris = true;
+        if (rb != null)
+        {
+            rb.isKinematic = false;
+            rb.constraints = RigidbodyConstraints.None;
+        }
+    }
+    
+    public void ActiverInteractionSouris(bool activer) => peutEtreDeplaceALaSouris = activer;
+    
+    public bool PeutFormerLiaisonIonique(IonAtomController autre)
+    {
+        if (autre == null) return false;
+        
+        // Vérifier la différence d'électronégativité
+        float diffElectroneg = Mathf.Abs(electronegativity - autre.electronegativity);
+        return diffElectroneg >= 1.7f; // Seuil pour liaison ionique
+    }
+    
+    public int GetChargePreferee(IonAtomController autre)
+    {
+        // Retourner la charge stable qui maximise la stabilité
+        if (electronegativity < autre.electronegativity)
+        {
+            // Cet atome donne des électrons (devient cation)
+            foreach (int charge in chargesStables)
+                if (charge > 0) return charge;
+        }
+        else
+        {
+            // Cet atome reçoit des électrons (devient anion)
+            foreach (int charge in chargesStables)
+                if (charge < 0) return charge;
+        }
+        return 0;
+    }
+    
+    public float GetRayonEffectif() => estIon ? rayonIonique : rayonAtomique;
+    
+    public void RestaurerEtatNeutre()
+    {
+        if (animationEnCours != null)
+            StopCoroutine(animationEnCours);
+        TransformerEnIon(0);
+    }
+}

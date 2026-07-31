@@ -1,0 +1,2 @@
+C:\Users\Asus TUF Dash F15\Virtual Chimie\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\CMakeLists.txt
+C:\Users\Asus TUF Dash F15\Virtual Chimie\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\GameActivity\CMakeLists.txt
