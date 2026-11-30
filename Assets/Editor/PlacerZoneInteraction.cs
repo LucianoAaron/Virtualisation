@@ -18,6 +18,7 @@ public static class PlacerZoneInteraction
     const string NomLabo = "NouveauLabo";
     const string NomTableau = "Table périodique";
     static readonly string[] Suiveurs = { "MainMenu", "SubMenu", "SpawnPoint", "Proximity" };
+    const float LargeurTableau = 2.8f;    // m : largeur visée du tableau (la carte fait 2,07 m)
     const float EcartCarte = 0.20f;       // m entre le bord droit de la carte et le tableau
     const float EcartMur = 0.03f;         // m entre le dos du tableau et le mur
     const float BasTableau = 0.9f;        // m au-dessus du sol
@@ -85,41 +86,58 @@ public static class PlacerZoneInteraction
         if (carte == null) { log.AppendLine("Carte du monde introuvable : rien n'est modifié."); return false; }
         log.AppendLine($"Carte retenue : '{carte.name}' de x={carte.bounds.min.x:0.00} à x={carte.bounds.max.x:0.00}, y={carte.bounds.min.y:0.00}–{carte.bounds.max.y:0.00}");
 
-        // Taille : doit tenir entre BasTableau et le plafond
-        float bas = sol.Value.point.y + BasTableau;
-        float k = Mathf.Min(1f, ((plafond.Value.point.y - MargePlafond) - bas) / bt.size.y);
+        // Taille : largeur cible, sans dépasser la hauteur disponible sous le plafond.
+        // Facteur relatif à la taille actuelle : relancer le script ne réduit pas une 2e fois.
         Transform t = tableau.transform;
-        if (k < 0.999f) { t.localScale *= k; Physics.SyncTransforms(); bt = Englober(tableau); }
+        Bounds tableauAvant = bt;
+        float hauteurMax = (plafond.Value.point.y - MargePlafond) - (sol.Value.point.y + BasTableau);
+        float k = Mathf.Min(LargeurTableau / bt.size.x, hauteurMax / bt.size.y);
+        if (Mathf.Abs(k - 1f) > 0.001f)
+        {
+            Undo.RecordObject(t, "Placer la zone d'interaction");
+            t.localScale *= k;
+            Physics.SyncTransforms();
+            bt = Englober(tableau);
+        }
 
-        // Le tableau à droite de la carte (x croissant), dos au mur mesuré derrière lui
+        // Le tableau à droite de la carte (x croissant), centré en hauteur sur elle, dos au mur mesuré derrière lui
         float xCentre = carte.bounds.max.x + EcartCarte + bt.extents.x;
+        float yCentre = Mathf.Max(carte.bounds.center.y, sol.Value.point.y + BasTableau + bt.extents.y);
         float zMur = float.MaxValue;
         for (float dx = -bt.extents.x; dx <= bt.extents.x; dx += 0.25f)
-            for (float y = bas + 0.2f; y < bas + bt.size.y; y += 0.4f)
+            for (float y = yCentre - bt.extents.y + 0.1f; y < yCentre + bt.extents.y; y += 0.3f)
             {
                 var h = Rayon(labo, new Vector3(xCentre + dx, y, salle.center.z), Vector3.forward);
                 if (h != null) zMur = Mathf.Min(zMur, h.Value.point.z);
             }
         if (zMur == float.MaxValue) { log.AppendLine("Mur introuvable derrière le tableau."); return false; }
-        cible = new Vector3(xCentre, bas + bt.extents.y, zMur - EcartMur - bt.extents.z);
+        cible = new Vector3(xCentre, yCentre, zMur - EcartMur - bt.extents.z);
 
         // Déplacement (le RectTransform d'un canvas racine se sérialise via anchoredPosition3D)
-        Vector3 delta = cible - bt.center;
-        Deplacer(t, delta);
+        Deplacer(t, cible - bt.center);
         Physics.SyncTransforms();
         Bounds b = Englober(tableau);
         log.AppendLine($"Tableau placé : centre={b.center} taille={b.size} (mur z={zMur:0.00}, échelle x{k:0.00})");
 
-        // Les menus et le point d'apparition restent centrés sur le tableau (décalage en X seulement)
-        var menu = Racine("MainMenu");
-        float dxSuiveurs = menu != null ? b.center.x - Englober(menu).center.x : delta.x;
+        // Menus : même disposition relative au tableau (dans le creux du haut), à la même échelle.
+        // Point d'apparition et Proximity : suivent le tableau en X, gardent leur hauteur et leur distance au mur.
         foreach (string nom in Suiveurs)
         {
             var g = Racine(nom);
             if (g == null) { log.AppendLine($"'{nom}' introuvable"); continue; }
             Vector3 avant = g.transform.position;
-            Deplacer(g.transform, new Vector3(dxSuiveurs, 0f, 0f));
-            log.AppendLine($"'{nom}' : {avant} -> {g.transform.position}");
+            if (nom.EndsWith("Menu") && Englober(g).size != Vector3.zero)
+            {
+                Vector3 relatif = Englober(g).center - tableauAvant.center;
+                Vector3 centreVoulu = b.center + new Vector3(relatif.x * k, relatif.y * k, relatif.z);
+                Undo.RecordObject(g.transform, "Placer la zone d'interaction");
+                g.transform.localScale *= k;
+                Physics.SyncTransforms();
+                Deplacer(g.transform, centreVoulu - Englober(g).center);
+            }
+            else
+                Deplacer(g.transform, new Vector3(b.center.x - tableauAvant.center.x, 0f, 0f));
+            log.AppendLine($"'{nom}' : {avant} -> {g.transform.position} (échelle {g.transform.localScale.x:0.000})");
         }
         EditorSceneManager.MarkSceneDirty(tableau.scene);
         return true;
@@ -190,6 +208,7 @@ public static class PlacerZoneInteraction
     static Bounds Englober(GameObject g)
     {
         var rs = g.GetComponentsInChildren<Renderer>();
+        if (rs.Length == 0) return new Bounds(g.transform.position, Vector3.zero);
         Bounds b = rs[0].bounds;
         foreach (var r in rs) b.Encapsulate(r.bounds);
         return b;
