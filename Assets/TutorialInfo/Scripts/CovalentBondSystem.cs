@@ -110,6 +110,7 @@ public class CovalentBondSystem : MonoBehaviour
     void Update()
     {
         TrouverAtomesScene();
+        PurgerLiaisonsOrphelines();
         GererAttractionsEtLiaisons();
         GererInputs();
 
@@ -203,6 +204,49 @@ public class CovalentBondSystem : MonoBehaviour
             if (!atomes.Contains(atome)) atomes.Add(atome);
         }
         atomes.RemoveAll(a => a == null);
+    }
+
+    // Supprime les liaisons dont un atome a été détruit (ex : AtomManager remplace le plus ancien)
+    void PurgerLiaisonsOrphelines()
+    {
+        HashSet<Molecule> moleculesTouchees = new HashSet<Molecule>();
+
+        foreach (var liaison in liaisons.ToList())
+        {
+            if (liaison.atome1 != null && liaison.atome2 != null) continue;
+
+            foreach (var vis in liaison.liaisonsVisuelles)
+                if (vis != null) Destroy(vis);
+            liaison.liaisonsVisuelles.Clear();
+
+            AtomController survivant = liaison.atome1 != null ? liaison.atome1 : liaison.atome2;
+            if (liaison.estFormee && survivant != null)
+            {
+                survivant.liaisonsActives = Mathf.Max(0, survivant.liaisonsActives - liaison.ordreLiaison);
+                if (survivant.liaisonsActives == 0)
+                {
+                    if (figerAtomesApresLiaison) DefigerAtome(survivant);
+                    survivant.ActiverModeLiaison(false);
+                    AfficherNomAtome(survivant);
+                }
+            }
+
+            liaisons.Remove(liaison);
+
+            Molecule molecule = molecules.FirstOrDefault(m => m.bonds.Contains(liaison));
+            if (molecule != null)
+            {
+                molecule.bonds.Remove(liaison);
+                moleculesTouchees.Add(molecule);
+            }
+        }
+
+        // Recalcul une fois toutes les liaisons orphelines retirées
+        foreach (var molecule in moleculesTouchees)
+        {
+            molecule.atoms.RemoveAll(a => a == null);
+            RecalculateMolecules(molecule);
+        }
     }
 
     void GererAttractionsEtLiaisons()
@@ -406,7 +450,9 @@ public class CovalentBondSystem : MonoBehaviour
                 if (materiauLiaison != null) renderer.material = materiauLiaison;
                 else
                 {
-                    Material mat = new Material(Shader.Find("Standard"));
+                    // "Standard" n'existe pas en URP
+                    Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    Material mat = new Material(shader);
                     mat.color = couleurLiaison;
                     renderer.material = mat;
                 }

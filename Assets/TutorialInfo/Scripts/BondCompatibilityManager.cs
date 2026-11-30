@@ -60,7 +60,7 @@ public class BondCompatibilityManager : MonoBehaviour
         };
         
         // Azote - liaisons simples, doubles et triples
-        elementBondCompatibility["Nitrogen"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Azote"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Simple, 
             BondSelectionUI.BondType.Double, 
@@ -85,7 +85,7 @@ public class BondCompatibilityManager : MonoBehaviour
         
         // === HALOGÈNES ===
         // Principalement des liaisons simples et ioniques
-        elementBondCompatibility["Fluore"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Fluor"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Simple, 
             BondSelectionUI.BondType.Ionic,
@@ -109,12 +109,12 @@ public class BondCompatibilityManager : MonoBehaviour
         
         // === MÉTAUX DE TRANSITION ===
         // Peuvent former des liaisons ioniques et quelques covalentes
-        elementBondCompatibility["Iron"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Fer"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Ionic, 
             BondSelectionUI.BondType.Simple 
         };
-        elementBondCompatibility["Copper"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Cuivre"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Ionic, 
             BondSelectionUI.BondType.Simple 
@@ -126,7 +126,7 @@ public class BondCompatibilityManager : MonoBehaviour
         };
         
         // === MÉTALLOÏDES ===
-        elementBondCompatibility["Silicon"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Silicium"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Simple, 
             BondSelectionUI.BondType.Double 
@@ -139,12 +139,12 @@ public class BondCompatibilityManager : MonoBehaviour
         };
         
         // === MÉTAUX PAUVRES ===
-        elementBondCompatibility["Aluminum"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Aluminium"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Ionic, 
             BondSelectionUI.BondType.Simple 
         };
-        elementBondCompatibility["Lead"] = new List<BondSelectionUI.BondType> 
+        elementBondCompatibility["Plomb"] = new List<BondSelectionUI.BondType> 
         { 
             BondSelectionUI.BondType.Ionic, 
             BondSelectionUI.BondType.Simple 

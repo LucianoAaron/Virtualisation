@@ -24,9 +24,11 @@ public class AtomController : MonoBehaviour
     private Camera cameraJeu;
     private Vector3 offsetSouris;
     private Material[] materiauxOriginaux;
+    private Renderer[] renderers;
 
     private Light lumiereNoyau;
     private RotationCouches[] couchesElectrons;
+    private float[] vitessesRotationInitiales;
 
     void Start()
     {
@@ -58,6 +60,10 @@ public class AtomController : MonoBehaviour
         }
 
         couchesElectrons = GetComponentsInChildren<RotationCouches>();
+        vitessesRotationInitiales = new float[couchesElectrons.Length];
+        for (int i = 0; i < couchesElectrons.Length; i++)
+            vitessesRotationInitiales[i] = couchesElectrons[i].vitesseRotation;
+
         if (electrons == null || electrons.Length == 0)
         {
             electrons = new Transform[couchesElectrons.Length];
@@ -79,12 +85,12 @@ public class AtomController : MonoBehaviour
             }
         }
 
-        AppliquerCouleurNormale();
+        AppliquerEtatVisuel();
     }
 
     void SauvegarderMateriauxOriginaux()
     {
-        Renderer[] renderers = GetComponentsInChildren<Renderer>();
+        renderers = GetComponentsInChildren<Renderer>();
         materiauxOriginaux = new Material[renderers.Length];
         for (int i = 0; i < renderers.Length; i++)
         {
@@ -151,14 +157,97 @@ public class AtomController : MonoBehaviour
         }
     }
 
-    void AjouterEffetSelection() { /* inchangé */ }
-    void RetirerEffetSelection() { /* inchangé */ }
-    public void ActiverModeAttraction(bool activer) { /* inchangé */ }
-    public void ActiverModeLiaison(bool activer) { /* inchangé */ }
-    void AppliquerCouleurNormale() => AppliquerCouleur(couleurNormale);
+    void AjouterEffetSelection()
+    {
+        if (lumiereNoyau != null)
+        {
+            lumiereNoyau.color = Color.yellow;
+            lumiereNoyau.intensity = 2f;
+        }
+    }
+
+    void RetirerEffetSelection() => AppliquerEtatVisuel();
+
+    public void ActiverModeAttraction(bool activer)
+    {
+        if (enModeAttraction == activer) return;
+        enModeAttraction = activer;
+        AppliquerEtatVisuel();
+    }
+
+    public void ActiverModeLiaison(bool activer)
+    {
+        if (enModeLiaison == activer) return;
+        enModeLiaison = activer;
+        AppliquerEtatVisuel();
+    }
+
+    // Priorité d'affichage : liaison > attraction > normal
+    void AppliquerEtatVisuel()
+    {
+        // Pas encore initialisé (appelé avant Start) : l'état sera appliqué à l'initialisation
+        if (renderers == null || couchesElectrons == null) return;
+
+        if (enModeLiaison) AppliquerCouleurLiaison();
+        else if (enModeAttraction) AppliquerCouleurAttraction();
+        else AppliquerCouleurNormale();
+
+        // Électrons plus rapides en attraction, plus lents une fois liés
+        float facteurVitesse = enModeLiaison ? 0.6f : (enModeAttraction ? 1.2f : 1f);
+        for (int i = 0; i < couchesElectrons.Length; i++)
+        {
+            if (couchesElectrons[i] != null)
+                couchesElectrons[i].vitesseRotation = vitessesRotationInitiales[i] * facteurVitesse;
+        }
+    }
+
+    void AppliquerCouleurNormale()
+    {
+        RestaurerMateriauxOriginaux();
+        foreach (var couche in couchesElectrons)
+            if (couche != null) couche.RetirerEmission();
+
+        if (lumiereNoyau != null)
+        {
+            lumiereNoyau.color = couleurNormale;
+            lumiereNoyau.intensity = 1f;
+        }
+    }
+
     void AppliquerCouleurAttraction() => AppliquerCouleur(couleurAttraction);
     void AppliquerCouleurLiaison() => AppliquerCouleur(couleurLiaison);
-    void AppliquerCouleur(Color c) { /* inchangé */ }
+
+    // Ajoute une lueur colorée sans écraser la couleur propre à l'élément
+    void AppliquerCouleur(Color c)
+    {
+        foreach (Renderer rend in renderers)
+        {
+            if (rend == null) continue;
+            Material mat = rend.material;
+            if (!mat.HasProperty("_EmissionColor")) continue;
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", c * 0.5f);
+        }
+
+        foreach (var couche in couchesElectrons)
+            if (couche != null) couche.ChangerCouleurEmission(c);
+
+        if (lumiereNoyau != null && !estSelectionne)
+        {
+            lumiereNoyau.color = c;
+            lumiereNoyau.intensity = 1.5f;
+        }
+    }
+
+    void RestaurerMateriauxOriginaux()
+    {
+        if (renderers == null || materiauxOriginaux == null) return;
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i] != null && materiauxOriginaux[i] != null)
+                renderers[i].material.CopyPropertiesFromMaterial(materiauxOriginaux[i]);
+        }
+    }
 
     // 🔑 Méthodes utiles pour CovalentBondSystem
     public Vector3 GetNoyauPosition() => noyau != null ? noyau.position : transform.position;

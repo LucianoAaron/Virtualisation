@@ -41,6 +41,7 @@ public class IonAtomController : MonoBehaviour
     private Material[] materiauxOriginaux;
     private Renderer[] renderers;
     private Coroutine animationEnCours;
+    private Vector3 echelleInitiale;            // Échelle du prefab à l'état neutre
 
     void Start()
     {
@@ -50,6 +51,7 @@ public class IonAtomController : MonoBehaviour
     void InitialiserAtome()
     {
         cameraJeu = Camera.main;
+        echelleInitiale = transform.localScale;
         rb = GetComponent<Rigidbody>();
         if (rb == null)
         {
@@ -204,6 +206,10 @@ public class IonAtomController : MonoBehaviour
 
     public void TransformerEnIon(int nouvelleCharge)
     {
+        // Appel possible avant Start() (atome tout juste instancié)
+        if (echelleInitiale == Vector3.zero)
+            echelleInitiale = transform.localScale;
+
         if (animationEnCours != null)
             StopCoroutine(animationEnCours);
             
@@ -216,12 +222,11 @@ public class IonAtomController : MonoBehaviour
         chargeFormelle = nouvelleCharge;
         estIon = (chargeFormelle != 0);
         
-        // Animation de changement de taille
-        float tailleInitiale = transform.localScale.x;
-        float nouvelleTaille = estIon ? 
-            (chargeFormelle > 0 ? rayonIonique : rayonAtomique * 1.2f) : 
-            rayonAtomique;
-        nouvelleTaille = nouvelleTaille / rayonAtomique; // Normaliser
+        // Animation de changement de taille (relative à l'échelle du prefab)
+        // Le rayon ionique réel est utilisé : cation plus petit, anion plus gros que l'atome neutre
+        Vector3 tailleInitiale = transform.localScale;
+        float ratio = estIon ? rayonIonique / rayonAtomique : 1f;
+        Vector3 nouvelleTaille = echelleInitiale * ratio;
         
         // Animation de couleur et taille
         Color couleurInitiale = GetCouleurActuelle();
@@ -240,8 +245,7 @@ public class IonAtomController : MonoBehaviour
             float courbe = Mathf.SmoothStep(0f, 1f, progression);
             
             // Interpoler la taille
-            float tailleActuelle = Mathf.Lerp(tailleInitiale, nouvelleTaille, courbe);
-            transform.localScale = Vector3.one * tailleActuelle;
+            transform.localScale = Vector3.Lerp(tailleInitiale, nouvelleTaille, courbe);
             
             // Interpoler la couleur
             Color couleurActuelle = Color.Lerp(couleurInitiale, nouvelleCouleur, courbe);
@@ -259,7 +263,7 @@ public class IonAtomController : MonoBehaviour
         }
         
         // Finaliser
-        transform.localScale = Vector3.one * nouvelleTaille;
+        transform.localScale = nouvelleTaille;
         AppliquerCouleur(nouvelleCouleur);
         
         if (lumiereAtome != null)
@@ -268,10 +272,9 @@ public class IonAtomController : MonoBehaviour
         // Activer l'effet de particules pour les ions
         ActiverEffetCharge(estIon);
         
-        // Mettre à jour le collider
-        SphereCollider col = GetComponent<SphereCollider>();
-        if (col != null)
-            col.radius = estIon ? rayonIonique : rayonAtomique;
+        // Le collider suit déjà la nouvelle taille via localScale (ratio rayonIonique / rayonAtomique).
+        // L'ancien code lui donnait en plus le rayon ionique brut (1,02 pour Na⁺, 1,81 pour Cl⁻),
+        // soit un collider d'environ 1 à 2 m autour d'un atome de 27 cm.
     }
 
     void ConfigurerEffetParticules()

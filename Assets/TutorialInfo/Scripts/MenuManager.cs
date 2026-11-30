@@ -28,6 +28,9 @@ public class MenuManager : MonoBehaviour
     [Tooltip("Assignez ici le CovalentBondSystem de votre scène.")]
     public CovalentBondSystem covalentBondSystem;
 
+    [Tooltip("Assignez ici le IonBondSystem de votre scène.")]
+    public IonBondSystem ionBondSystem;
+
     // Référence à notre fichier d'actions généré
     private InputSystem_Actions inputActions;
 
@@ -96,6 +99,12 @@ public class MenuManager : MonoBehaviour
 
     void Start()
     {
+        // Récupère automatiquement les gestionnaires non assignés dans l'inspecteur
+        if (atomManager == null) atomManager = FindObjectOfType<AtomManager>();
+        if (bondManager == null) bondManager = FindObjectOfType<BondManager>();
+        if (covalentBondSystem == null) covalentBondSystem = FindObjectOfType<CovalentBondSystem>();
+        if (ionBondSystem == null) ionBondSystem = FindObjectOfType<IonBondSystem>();
+
         // Au démarrage, s'assurer que le sous-menu est masqué
         if (liaisonSubMenu != null)
         {
@@ -202,21 +211,8 @@ public class MenuManager : MonoBehaviour
             liaisonSubMenu.SetActive(false);
         }
 
-        // NOUVEAU : Effacer aussi les liaisons
-        if (covalentBondSystem != null)
-        {
-            covalentBondSystem.ClearAllBonds();
-        }
-
-        // 2. Effacer tous les atomes actuellement dans la scène
-        if (atomManager != null)
-        {
-            atomManager.ClearAllActiveAtoms();
-        }
-        else
-        {
-            Debug.LogWarning("Référence à AtomManager non définie dans MenuManager.");
-        }
+        // 2. Effacer les liaisons et tous les atomes actuellement dans la scène
+        NettoyerScene();
 
         // 3. Réinitialiser l'état de l'application à "None"
         //    Ceci va aussi vider la liste des atomes sélectionnés pour les liaisons.
@@ -291,44 +287,72 @@ public class MenuManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Appelé quand le joueur attrape un atome de la scène en mode liaison.
+    /// La liaison elle-même est formée par CovalentBondSystem / IonBondSystem quand le joueur
+    /// rapproche deux atomes : ici on vérifie seulement que l'atome convient à la liaison choisie.
+    /// (Avant : on exigeait que l'atome clignote, ce qui n'arrive qu'aux cases du tableau —
+    ///  la sélection était donc toujours refusée. Le tableau continue de clignoter pour pouvoir
+    ///  ajouter d'autres atomes, par exemple un 2e H pour former H₂O.)
+    /// </summary>
     private void HandleBondingSelection(AtomClickable atom)
     {
-        // NOUVEAU : On ne peut sélectionner que les atomes qui clignotent
-        if (ElementHighlighter.Instance != null && !ElementHighlighter.Instance.IsBlinking(atom))
+        BondSelectionUI.BondType bondType = ConvertirTypeLiaison(currentBondType);
+        if (!EstCompatible(atom.elementName))
         {
-            Debug.Log($"Atome {atom.elementName} n'est pas compatible avec la liaison actuelle. Sélection ignorée.");
+            Debug.Log($"Atome {atom.elementName} incompatible avec la liaison {currentBondType}.");
             return;
         }
 
-        if (selectedAtomsForBonding.Contains(atom)) return;
+        atom.SetBondType(bondType);
+        if (!selectedAtomsForBonding.Contains(atom)) selectedAtomsForBonding.Add(atom);
+        selectedAtomsForBonding.RemoveAll(a => a == null);
+        Debug.Log($"Atome {atom.elementName} pris en main pour une liaison {currentBondType} ({selectedAtomsForBonding.Count} atome(s) manipulé(s)).");
+    }
 
-        selectedAtomsForBonding.Add(atom);
-        Debug.Log($"Atome {atom.elementName} ajouté à la sélection pour liaison. Total : {selectedAtomsForBonding.Count}");
+    private bool EstCompatible(string elementName)
+    {
+        var compat = BondCompatibilityManager.Instance;
+        if (compat == null) return true;
+        if (currentBondType == EBondType.Covalent)
+            return compat.IsCompatible(elementName, BondSelectionUI.BondType.Simple) ||
+                   compat.IsCompatible(elementName, BondSelectionUI.BondType.Double) ||
+                   compat.IsCompatible(elementName, BondSelectionUI.BondType.Triple);
+        return compat.IsCompatible(elementName, ConvertirTypeLiaison(currentBondType));
+    }
 
-        // Si deux atomes sont sélectionnés, on les prépare pour la liaison interactive
-        if (selectedAtomsForBonding.Count == 2)
+    /// <summary>Type de liaison choisi dans le sous-menu (utilisé par AtomManager pour préparer les atomes).</summary>
+    public EBondType GetCurrentBondType() => currentBondType;
+
+    /// <summary>
+    /// Convertit le type de liaison du menu vers le type utilisé par les atomes.
+    /// (Un simple cast transformait Ionic en Double et Hydrogen en Triple.)
+    /// </summary>
+    private BondSelectionUI.BondType ConvertirTypeLiaison(EBondType type)
+    {
+        switch (type)
         {
-            AtomClickable atomA = selectedAtomsForBonding[0];
-            AtomClickable atomB = selectedAtomsForBonding[1];
+            case EBondType.Ionic: return BondSelectionUI.BondType.Ionic;
+            case EBondType.Hydrogen: return BondSelectionUI.BondType.Hydrogen;
+            default: return BondSelectionUI.BondType.Simple;
+        }
+    }
 
-            // On garde le type de liaison choisi
-            // TODO: Aligner le EBondType avec le BondSelectionUI.BondType. Pour l'instant, conversion simple.
-            atomA.SetBondType((BondSelectionUI.BondType)currentBondType);
-            atomB.SetBondType((BondSelectionUI.BondType)currentBondType);
+    /// <summary>
+    /// Supprime toutes les liaisons (covalentes et ioniques) puis tous les atomes de la scène.
+    /// </summary>
+    private void NettoyerScene()
+    {
+        if (covalentBondSystem != null) covalentBondSystem.ClearAllBonds();
+        if (ionBondSystem != null) ionBondSystem.RestaurerTousAtomes();
 
-            Debug.Log($"Préparation de la liaison interactive {currentBondType} entre {atomA.elementName} et {atomB.elementName}.");
-            
-            // Appel à la nouvelle méthode dans BondManager pour préparer les atomes
-            bondManager.PrepareForInteractiveBond(atomA, atomB);
-
-            // On arrête le clignotement pour se concentrer sur les atomes sélectionnés
-            if (BondCompatibilityManager.Instance != null)
-            {
-                BondCompatibilityManager.Instance.StopAllHighlighting();
-            }
-
-            // On vide la liste pour pouvoir sélectionner une autre paire plus tard si besoin
-            selectedAtomsForBonding.Clear();
+        if (atomManager != null)
+        {
+            atomManager.ClearAllActiveAtoms();
+        }
+        else
+        {
+            Debug.LogWarning("Référence à AtomManager non définie dans MenuManager.");
         }
     }
 
@@ -357,8 +381,7 @@ public class MenuManager : MonoBehaviour
             }
 
             // Nettoyer la scène des atomes et des liaisons
-            if (covalentBondSystem != null) covalentBondSystem.ClearAllBonds();
-            if (atomManager != null) atomManager.ClearAllActiveAtoms();
+            NettoyerScene();
 
             // Afficher le sous-menu
             if (liaisonSubMenu != null) liaisonSubMenu.SetActive(true);
@@ -385,8 +408,7 @@ public class MenuManager : MonoBehaviour
             Debug.Log("Menu principal ré-affiché. Nettoyage de la scène...");
 
             if (BondCompatibilityManager.Instance != null) BondCompatibilityManager.Instance.StopAllHighlighting();
-            if (covalentBondSystem != null) covalentBondSystem.ClearAllBonds();
-            if (atomManager != null) atomManager.ClearAllActiveAtoms();
+            NettoyerScene();
 
             menuRoot.SetActive(true);
             SetMode(EAppMode.None); // On se met en mode neutre, car le menu est maintenant l'interaction principale.

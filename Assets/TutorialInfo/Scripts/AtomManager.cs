@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections.Generic;
+using System.Linq;
 
 public class AtomManager : MonoBehaviour
 {
@@ -12,8 +13,14 @@ public class AtomManager : MonoBehaviour
     public int maxActiveAtoms = 4; // Limite à 4 éléments simultanés
     public float spacingBetweenAtoms = 3f; // Distance entre les éléments
 
+    [Tooltip("Écart (m) entre deux atomes en mode liaison. Doit dépasser la distance d'attraction (1 m) " +
+             "pour que les atomes ne se lient pas tout seuls à l'apparition : c'est le joueur qui les rapproche.")]
+    public float ecartEmplacementsLiaison = 1.2f;
+
     // Liste des éléments actuellement actifs
     private List<GameObject> activeAtoms = new List<GameObject>();
+    // Emplacement occupé par chaque atome (index d'emplacement -> atome)
+    private readonly Dictionary<int, GameObject> emplacements = new Dictionary<int, GameObject>();
     
     [Header("Bond Management")]
     public Material simpleBondMaterial;
@@ -55,46 +62,25 @@ public class AtomManager : MonoBehaviour
             RemoveOldestAtom();
         }
 
-        // Calculer la position de spawn
-        Vector3 spawnPosition = CalculateSpawnPosition();
-        Debug.Log($"Position calculée pour {elementName}: {spawnPosition}");
+        // Choisir un emplacement libre et calculer la position de spawn
+        int emplacement = PremierEmplacementLibre();
+        Vector3 spawnPosition = CalculateSpawnPosition(emplacement);
 
         // Instantier l'élément
         GameObject newAtom = Instantiate(atomPrefabs[index], spawnPosition, Quaternion.identity);
+        emplacements[emplacement] = newAtom;
 
-        // NOUVEAU : Tentative de correction automatique du pivot
-        Renderer atomRenderer = newAtom.GetComponentInChildren<Renderer>();
-        if (atomRenderer != null)
-        {
-            Vector3 visualCenter = atomRenderer.bounds.center;
-            Vector3 rootPosition = newAtom.transform.position;
-            Vector3 offset = visualCenter - rootPosition;
-            
-            // On déplace l'objet racine pour que son centre visuel soit à la position de spawn
-            newAtom.transform.position = spawnPosition - offset;
-            Debug.Log($"Pivot de {elementName} corrigé. Offset de {offset}. Nouvelle position: {newAtom.transform.position}");
-        }
-        else
-        {
-            // Fallback si pas de renderer, on utilise l'ancienne méthode
-            newAtom.transform.position = spawnPosition;
-        }
+        // Préparation VR : noyau recentré sur le pivot, taille cohérente, collider de prise,
+        // pas de lancer au lâcher, script de chimie du type de liaison choisi.
+        // (Remplace l'ancienne correction de pivot, qui se basait sur le premier renderer :
+        //  un sprite vide au pivot dans la plupart des prefabs, donc aucune correction.)
+        var menu = MenuManager.Instance;
+        AtomeVR.Preparer(newAtom,
+            menu != null ? menu.GetCurrentMode() : MenuManager.EAppMode.None,
+            menu != null ? menu.GetCurrentBondType() : MenuManager.EBondType.Covalent);
+        newAtom.transform.position = spawnPosition;
 
-        Debug.Log($"Position finale de {elementName}: {newAtom.transform.position}");
-
-        // CORRECTION : Stabiliser l'élément s'il a un Rigidbody
-        Rigidbody rb = newAtom.GetComponent<Rigidbody>();
-        if (rb != null)
-        {
-            rb.velocity = Vector3.zero;        // Arrêter tout mouvement
-            rb.angularVelocity = Vector3.zero; // Arrêter toute rotation
-        }
-        
-        // Si l'élément a un Collider et qu'on veut éviter les collisions
-        Collider col = newAtom.GetComponent<Collider>();
-        if (col != null)
-        {
-        }
+        Debug.Log($"Position finale de {elementName}: {newAtom.transform.position} (emplacement {emplacement})");
 
         // Parent à ce manager pour garder la hiérarchie propre
         newAtom.transform.SetParent(this.transform);
@@ -115,12 +101,41 @@ public class AtomManager : MonoBehaviour
         Debug.Log($"Élément '{elementName}' ajouté. Total d'éléments actifs : {activeAtoms.Count}");
     }
 
-    private Vector3 CalculateSpawnPosition()
+    // Emplacements alternés de part et d'autre du point d'apparition : 0 -> -½ écart, 1 -> +½, 2 -> -1½, 3 -> +1½…
+    // En visualisation, un seul atome : au centre.
+    private Vector3 CalculateSpawnPosition(int emplacement)
     {
         Vector3 basePosition = SpawnPoint.position;
-        
-        // Tous les éléments apparaissent au même point
-        return basePosition;
+        bool modeLiaison = MenuManager.Instance != null &&
+                           MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection;
+        if (!modeLiaison) return basePosition;
+
+        float cote = emplacement % 2 == 0 ? -1f : 1f;
+        float distance = ecartEmplacementsLiaison * (0.5f + emplacement / 2);
+        return basePosition + SpawnPoint.right * (cote * distance);
+    }
+
+    private int PremierEmplacementLibre()
+    {
+        for (int i = 0; ; i++)
+            if (!emplacements.TryGetValue(i, out GameObject occupant) || occupant == null)
+                return i;
+    }
+
+    // Destroy n'agit qu'en fin d'image : on retire d'abord l'atome de la physique, sinon le nouvel atome
+    // qui apparaît au même endroit (mode visualisation) le chevauche et se fait repousser.
+    private static void DetruireAtome(GameObject atome)
+    {
+        if (atome == null) return;
+        atome.SetActive(false);
+        Destroy(atome);
+    }
+
+    // Destroy n'agit qu'en fin d'image : on libère l'emplacement tout de suite
+    private void LibererEmplacement(GameObject atome)
+    {
+        foreach (var kv in emplacements.Where(kv => kv.Value == atome).ToList())
+            emplacements.Remove(kv.Key);
     }
 
     private void RemoveOldestAtom()
@@ -130,10 +145,11 @@ public class AtomManager : MonoBehaviour
             GameObject oldestAtom = activeAtoms[0];
             activeAtoms.RemoveAt(0);
             
+            LibererEmplacement(oldestAtom);
             if (oldestAtom != null)
             {
                 Debug.Log($"Suppression de l'élément : {oldestAtom.name}");
-                Destroy(oldestAtom);
+                DetruireAtome(oldestAtom);
             }
         }
     }
@@ -157,11 +173,12 @@ public class AtomManager : MonoBehaviour
         {
             if (atom != null)
             {
-                Destroy(atom);
+                DetruireAtome(atom);
             }
         }
         
         activeAtoms.Clear();
+        emplacements.Clear();
     }
 
     // Méthodes utilitaires pour obtenir des informations sur les éléments actifs
@@ -186,7 +203,8 @@ public class AtomManager : MonoBehaviour
         if (activeAtoms.Contains(atom))
         {
             activeAtoms.Remove(atom);
-            Destroy(atom);
+            LibererEmplacement(atom);
+            DetruireAtome(atom);
             Debug.Log($"Élément supprimé. Total d'éléments actifs : {activeAtoms.Count}");
         }
     }

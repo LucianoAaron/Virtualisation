@@ -132,11 +132,20 @@ public class IonBondSystem : MonoBehaviour
         // Créer matériau de liaison si non assigné
         if (materiauLiaisonIonique == null)
         {
-            materiauLiaisonIonique = new Material(Shader.Find("Standard"));
+            materiauLiaisonIonique = new Material(TrouverShaderCompatible());
             materiauLiaisonIonique.color = couleurLiaisonIonique;
             materiauLiaisonIonique.EnableKeyword("_EMISSION");
             materiauLiaisonIonique.SetColor("_EmissionColor", couleurLiaisonIonique * 0.3f);
         }
+    }
+
+    // Le shader "Standard" n'existe pas en URP : on prend le premier shader disponible
+    static Shader TrouverShaderCompatible()
+    {
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Standard");
+        return shader;
     }
 
     void Update()
@@ -223,10 +232,10 @@ public class IonBondSystem : MonoBehaviour
         IonAtomController donneur = atome1.electronegativity < atome2.electronegativity ? atome1 : atome2;
         IonAtomController accepteur = atome1.electronegativity > atome2.electronegativity ? atome1 : atome2;
         
-        // Vérifier si transfert déjà en cours ou en attente
-        bool dejaEnCours = transfertsEnCours.Any(t => 
-            (t.donneur == donneur && t.accepteur == accepteur) ||
-            (t.donneur == accepteur && t.accepteur == donneur));
+        // Vérifier si un des deux atomes est déjà impliqué dans un transfert (en cours ou en attente)
+        bool dejaEnCours = transfertsEnCours.Concat(transfertsEnAttente).Any(t =>
+            t.donneur == donneur || t.accepteur == donneur ||
+            t.donneur == accepteur || t.accepteur == accepteur);
         
         if (!dejaEnCours)
         {
@@ -257,7 +266,7 @@ public class IonBondSystem : MonoBehaviour
         else
         {
             transfert.electronVisuel = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            transfert.electronVisuel.transform.localScale = Vector3.one * 0.2f;
+            transfert.electronVisuel.transform.localScale = Vector3.one * 0.04f;   // atomes de ~25 cm
             transfert.electronVisuel.GetComponent<Renderer>().material.color = Color.yellow;
             transfert.electronVisuel.GetComponent<Renderer>().material.EnableKeyword("_EMISSION");
             transfert.electronVisuel.GetComponent<Renderer>().material.SetColor("_EmissionColor", Color.yellow);
@@ -274,10 +283,18 @@ public class IonBondSystem : MonoBehaviour
         // Animation du transfert
         Vector3 positionDepart = transfert.donneur.GetNoyauPosition();
         Vector3 positionArrivee = transfert.accepteur.GetNoyauPosition();
-        
+
         float tempsEcoule = 0f;
         while (tempsEcoule < dureeTransfertElectron)
         {
+            // Un des atomes a été détruit pendant l'animation : on annule le transfert
+            if (transfert.donneur == null || transfert.accepteur == null)
+            {
+                if (transfert.electronVisuel != null) Destroy(transfert.electronVisuel);
+                transfert.estTermine = true;
+                yield break;
+            }
+
             float progression = courbeTransfertElectron.Evaluate(tempsEcoule / dureeTransfertElectron);
             
             // Position avec trajectoire courbe
@@ -296,9 +313,10 @@ public class IonBondSystem : MonoBehaviour
         
         // Effet d'absorption
         yield return StartCoroutine(EffetAbsorptionElectron(transfert));
-        
-        // Finaliser le transfert ionique
-        FinalisarTransfertIonique(transfert);
+
+        // Finaliser le transfert ionique (si les deux atomes existent encore)
+        if (transfert.donneur != null && transfert.accepteur != null)
+            FinalisarTransfertIonique(transfert);
         
         transfert.estTermine = true;
     }
@@ -313,6 +331,8 @@ public class IonBondSystem : MonoBehaviour
         
         while (tempsEcoule < dureeAbsorption)
         {
+            if (transfert.accepteur == null) break;
+
             float progression = tempsEcoule / dureeAbsorption;
             float facteurTaille = Mathf.Lerp(1f, 0f, progression);
             
@@ -324,7 +344,8 @@ public class IonBondSystem : MonoBehaviour
         }
         
         // Créer effet flash à l'absorption
-        CreerEffetFlashAbsorption(transfert.accepteur);
+        if (transfert.accepteur != null)
+            CreerEffetFlashAbsorption(transfert.accepteur);
         
         if (transfert.electronVisuel != null)
             Destroy(transfert.electronVisuel);
@@ -826,7 +847,10 @@ public class IonBondSystem : MonoBehaviour
     public void RestaurerTousAtomes()
     {
         Debug.Log("Restauration de tous les atomes à l'état neutre");
-        
+
+        // Arrêter toutes les animations (transferts, cristaux, pulsations) avant de toucher aux atomes
+        StopAllCoroutines();
+
         // Arrêter tous les transferts
         transfertsEnAttente.Clear();
         foreach (var transfert in transfertsEnCours)

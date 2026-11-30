@@ -436,15 +436,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9d4190689d4ddc74692ed6b285cf2829, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  elementName: Sodium
-  elementSymbol: Na
-  electronegativity: 0.9
-  electronsValence: 1
+  elementName: Chlore
+  elementSymbol: Cl
+  electronegativity: 3.16
+  electronsValence: 7
   chargeFormelle: 0
-  chargesStables: 01000000
+  chargesStables: ffffffff
   estIon: 0
-  rayonAtomique: 1.86
-  rayonIonique: 1.02
+  rayonAtomique: 0.99
+  rayonIonique: 1.81
   couleurNeutre: {r: 1, g: 1, b: 1, a: 1}
   couleurCation: {r: 1, g: 0, b: 0, a: 1}
   couleurAnion: {r: 0, g: 0, b: 1, a: 1}
