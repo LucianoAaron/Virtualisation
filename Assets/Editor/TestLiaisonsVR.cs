@@ -97,6 +97,21 @@ public static class TestLiaisonsVR
         if (menu == null || am == null) yield break;
         Vector3 spawn = am.SpawnPoint.position;
 
+        // ---- 0. Zone d'interaction dans la salle (le tableau était sauvé à 70 m sans qu'on le voie)
+        var racines = UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects();
+        var labo = racines.FirstOrDefault(g => g.name == "NouveauLabo");
+        if (labo != null)
+        {
+            Bounds salle = Englober(labo);
+            foreach (string nom in new[] { "Table périodique", "MainMenu", "SubMenu" })
+            {
+                var g = racines.FirstOrDefault(r => r.name == nom);
+                bool dedans = g != null && salle.Contains(Englober(g).center);
+                Verifier(dedans, $"'{nom}' dans la salle ({(g != null ? Englober(g).center.ToString() : "introuvable")})");
+            }
+            Verifier(salle.Contains(spawn), $"point d'apparition dans la salle ({spawn})");
+        }
+
         // ---- 1. Covalente : H + O + H -> H₂O
         log.AppendLine("\n-- Liaison covalente (H, O, H)");
         menu.OnLiaisonCovalenteClicked();
@@ -262,6 +277,14 @@ public static class TestLiaisonsVR
     {
         var n = Rendus(g).FirstOrDefault(r => r.name.ToLower().Contains("noyau") || r.name.ToLower().Contains("nucleus"));
         return n != null ? n.bounds.center : g.transform.position;
+    }
+
+    static Bounds Englober(GameObject g)
+    {
+        var rs = g.GetComponentsInChildren<Renderer>();
+        if (rs.Length == 0) return new Bounds(g.transform.position, Vector3.zero);
+        Bounds b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+        return b;
     }
 
     static float TailleVisuelle(GameObject g)

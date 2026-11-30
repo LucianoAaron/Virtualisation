@@ -242,7 +242,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 92753ac9cff735e479be44f6904437a1, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 2.2873464
+      value: 2.1796281
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 92753ac9cff735e479be44f6904437a1, type: 3}
       propertyPath: m_LocalPosition.y
@@ -1372,7 +1372,7 @@ Transform:
   m_GameObject: {fileID: 341614267}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 1, z: 0, w: -0.00000004371139}
-  m_LocalPosition: {x: 1.7293464, y: 2.25, z: 2.6630855}
+  m_LocalPosition: {x: 1.6216282, y: 2.25, z: 2.6630855}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2153,7 +2153,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: d3b20c89b9b500f499e7c32a92d88b3a, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0.21734643
+      value: 0.1096282
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: d3b20c89b9b500f499e7c32a92d88b3a, type: 3}
       propertyPath: m_LocalPosition.y
@@ -4919,7 +4919,7 @@ Transform:
   m_GameObject: {fileID: 1035983507}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 1, z: 0, w: -0.00000004371139}
-  m_LocalPosition: {x: 1.6873463, y: 2.08, z: 2.6710854}
+  m_LocalPosition: {x: 1.5796281, y: 2.08, z: 2.6710854}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -105481,7 +105481,7 @@ RectTransform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7183451763019554096}
   m_LocalRotation: {x: 0, y: -0.0022597178, z: 0, w: 0.9999975}
-  m_LocalPosition: {x: 0, y: 0, z: 74.51083}
+  m_LocalPosition: {x: 0, y: 0, z: 74.5107}
   m_LocalScale: {x: 0.056238748, y: 0.056238748, z: 0.056238748}
   m_ConstrainProportionsScale: 1
   m_Children:
@@ -106099,7 +106099,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: -180.259, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 28.5, y: 12.2}
+  m_AnchoredPosition: {x: -22.874416, y: 9.448262}
   m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!223 &7564763132478834571
