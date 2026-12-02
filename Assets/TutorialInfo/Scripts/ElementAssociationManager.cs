@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -201,10 +202,14 @@ public class ElementAssociationManager : MonoBehaviour
         Debug.Log($"Trouvé {allElements.Count} éléments dans la scène");
     }
 
+    // Les listes mélangent noms anglais et français ("Nitrogen", "Fluore", "Carbone") : on compare les éléments
+    // via la fiche des éléments plutôt que les chaînes, sinon "Azote" ou "Fluor" ne sont jamais trouvés.
     public List<string> GetAssociatedElements(string element)
     {
         if (associations.ContainsKey(element))
             return associations[element];
+        foreach (var kv in associations)
+            if (ElementsChimiques.MemeElement(kv.Key, element)) return kv.Value;
         return new List<string>();
     }
     
@@ -266,7 +271,8 @@ public class ElementAssociationManager : MonoBehaviour
         List<string> firstAssociations = GetAssociatedElements(first);
         List<string> secondAssociations = GetAssociatedElements(second);
         
-        if (firstAssociations.Contains(second) || secondAssociations.Contains(first))
+        if (firstAssociations.Any(a => ElementsChimiques.MemeElement(a, second)) ||
+            secondAssociations.Any(a => ElementsChimiques.MemeElement(a, first)))
         {
             Debug.Log($"Association possible entre {first} et {second} !");
             // Ici on va ajouter la logique de formation de molécule
@@ -326,7 +332,7 @@ public class ElementAssociationManager : MonoBehaviour
         // Fait clignoter tous les éléments compatibles
         foreach (AtomClickable element in allElements)
         {
-            if (element != currentSelectedElement && associatedElements.Contains(element.elementName))
+            if (element != currentSelectedElement && associatedElements.Any(a => ElementsChimiques.MemeElement(a, element.elementName)))
             {
                 element.StartHighlight();
                 Debug.Log($"Début du clignotement pour : {element.elementName}");

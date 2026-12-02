@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 using System.Collections;
 
@@ -88,7 +89,7 @@ public class IonAtomController : MonoBehaviour
             {
                 lumiereAtome = noyau.gameObject.AddComponent<Light>();
                 lumiereAtome.type = LightType.Point;
-                lumiereAtome.range = 4f;
+                lumiereAtome.range = 0.35f;   // lueur autour de l'atome (à 4 m, elle teintait toute la salle)
                 lumiereAtome.intensity = 0.5f;
             }
         }
@@ -97,15 +98,9 @@ public class IonAtomController : MonoBehaviour
         SauvegarderMateriauxOriginaux();
         AppliquerCouleur(couleurNeutre);
         
-        // Effet de particules initial
-        if (effetCharge == null)
-        {
-            GameObject particulesObj = new GameObject("EffetCharge");
-            particulesObj.transform.SetParent(transform);
-            particulesObj.transform.localPosition = Vector3.zero;
-            effetCharge = particulesObj.AddComponent<ParticleSystem>();
-            ConfigurerEffetParticules();
-        }
+        // Plus d'effet de particules créé ici : sans matériau, ses particules d'1 m s'affichaient en rose/violet
+        // et filaient à plus de 200 m à travers les murs (le « rayon laser » vu dans le casque).
+        // La couleur et la lueur de l'ion montrent déjà sa charge.
     }
 
     void SauvegarderMateriauxOriginaux()
@@ -383,13 +378,30 @@ public class IonAtomController : MonoBehaviour
     
     public void ActiverInteractionSouris(bool activer) => peutEtreDeplaceALaSouris = activer;
     
+    // Charges extrêmes que l'élément peut atteindre (ex. fer : +3 ; oxygène : -2)
+    public int ChargeMax => chargesStables != null && chargesStables.Any(c => c > 0) ? chargesStables.Max() : 0;
+    public int ChargeMin => chargesStables != null && chargesStables.Any(c => c < 0) ? chargesStables.Min() : 0;
+    /// <summary>Peut encore céder un électron (métal pas encore à sa charge maximale).</summary>
+    public bool PeutDonner => chargeFormelle >= 0 && chargeFormelle < ChargeMax;
+    /// <summary>Peut encore recevoir un électron (non-métal pas encore à sa charge minimale).</summary>
+    public bool PeutRecevoir => chargeFormelle <= 0 && chargeFormelle > ChargeMin;
+
+    /// <summary>Écart d'électronégativité minimal pour qu'un électron passe d'un atome à l'autre dans le jeu.</summary>
+    public const float EcartMinimal = 0.5f;
+
+    /// <summary>
+    /// Règle du programme : un métal (qui cède des électrons) avec un non-métal (qui en reçoit).
+    /// Les électrons passent un par un : un Mg peut en céder un à chacun de deux Cl (MgCl₂).
+    /// (Avant : il fallait Δχ ≥ 1,7, si bien que FeCl₂, CuCl₂, ZnCl₂, AlCl₃ ou AgCl ne se formaient jamais,
+    ///  et un ion ne pouvait plus faire d'autre liaison.)
+    /// </summary>
     public bool PeutFormerLiaisonIonique(IonAtomController autre)
     {
-        if (autre == null) return false;
-        
-        // Vérifier la différence d'électronégativité
-        float diffElectroneg = Mathf.Abs(electronegativity - autre.electronegativity);
-        return diffElectroneg >= 1.7f; // Seuil pour liaison ionique
+        if (autre == null || autre == this) return false;
+        var donneur = electronegativity <= autre.electronegativity ? this : autre;
+        var accepteur = donneur == this ? autre : this;
+        return donneur.PeutDonner && accepteur.PeutRecevoir &&
+               accepteur.electronegativity - donneur.electronegativity >= EcartMinimal;
     }
     
     public int GetChargePreferee(IonAtomController autre)

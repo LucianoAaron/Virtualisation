@@ -80,7 +80,7 @@ public class AtomController : MonoBehaviour
             {
                 lumiereNoyau = noyau.gameObject.AddComponent<Light>();
                 lumiereNoyau.type = LightType.Point;
-                lumiereNoyau.range = 3f;
+                lumiereNoyau.range = 0.35f;   // lueur autour de l'atome (à 3 m, elle teintait toute la salle)
                 lumiereNoyau.intensity = 1f;
             }
         }

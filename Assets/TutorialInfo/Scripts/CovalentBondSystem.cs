@@ -89,6 +89,7 @@ public class CovalentBondSystem : MonoBehaviour
     private List<AtomController> atomes = new List<AtomController>();
     private List<LiaisonData> liaisons = new List<LiaisonData>();
     private List<Molecule> molecules = new List<Molecule>();
+    private bool nettoyageEnCours;
 
     [System.Serializable]
     public class LiaisonData
@@ -109,6 +110,7 @@ public class CovalentBondSystem : MonoBehaviour
 
     void Update()
     {
+        SuivreMoleculesTenues();
         TrouverAtomesScene();
         PurgerLiaisonsOrphelines();
         GererAttractionsEtLiaisons();
@@ -118,11 +120,9 @@ public class CovalentBondSystem : MonoBehaviour
         {
             if (molecule.moleculeNameObject != null)
             {
-                Vector3 center = molecule.GetCenterOfMass();
-                Vector3 verticalOffset = Vector3.up * nameVerticalOffset;
-                molecule.moleculeNameObject.transform.position = center + verticalOffset;
-                molecule.moleculeNameObject.transform.LookAt(Camera.main.transform);
-                molecule.moleculeNameObject.transform.Rotate(0, 180, 0);
+                molecule.atoms.RemoveAll(a => a == null);
+                EtiquetteChimie.Placer(molecule.moleculeNameObject.GetComponent<TextMeshPro>(),
+                    molecule.atoms.Select(a => a.GetNoyauTransform()));
             }
         }
     }
@@ -298,6 +298,7 @@ public class CovalentBondSystem : MonoBehaviour
                 LiaisonData faible1 = TrouverLiaisonLaPlusFaible(a1);
                 if (faible1 != null && (faible1.atome1.prioriteLiaison + faible1.atome2.prioriteLiaison) < forceNouvelle)
                 {
+                    NoterRearrangement(a1, faible1);
                     RompreLiaison(faible1);
                 }
             }
@@ -306,6 +307,7 @@ public class CovalentBondSystem : MonoBehaviour
                 LiaisonData faible2 = TrouverLiaisonLaPlusFaible(a2);
                 if (faible2 != null && liaisons.Contains(faible2) && (faible2.atome1.prioriteLiaison + faible2.atome2.prioriteLiaison) < forceNouvelle)
                 {
+                    NoterRearrangement(a2, faible2);
                     RompreLiaison(faible2);
                 }
             }
@@ -424,39 +426,83 @@ public class CovalentBondSystem : MonoBehaviour
             FigerAtome(liaison.atome1);
             FigerAtome(liaison.atome2);
         }
+
+        // Son et vibration : plus marqués quand la molécule devient complète (toutes les liaisons possibles formées)
+        Molecule molecule = FindMoleculeForAtom(liaison.atome1);
+        if (molecule != null) miseEnForme[molecule] = Time.time;   // la molécule prend sa forme réelle
+        bool complete = molecule != null && LiaisonsLibres(molecule) == 0;
+        Vector3 milieu = (liaison.atome1.GetNoyauPosition() + liaison.atome2.GetNoyauPosition()) * 0.5f;
+        RetourSensoriel.Jouer(complete ? RetourSensoriel.Evenement.MoleculeComplete : RetourSensoriel.PourOrdre(ordre),
+            milieu, liaison.atome1.gameObject, liaison.atome2.gameObject);
+
+        // Explication : celle de la molécule entière quand elle est complète, sinon celle de cette liaison ;
+        // précédée de la liaison rompue s'il y a eu réarrangement (ex. H₂ + O : H quitte H pour O)
+        var e1 = ElementDe(liaison.atome1);
+        var e2 = ElementDe(liaison.atome2);
+        string rearrangement = null;
+        foreach (var (quitte, ancien, ordreAncien) in rearrangements)
+        {
+            if (quitte == null || ancien == null) continue;
+            var nouveau = quitte == liaison.atome1 ? liaison.atome2 : quitte == liaison.atome2 ? liaison.atome1 : null;
+            if (nouveau == null) continue;
+            rearrangement += ExplicationsChimie.Rearrangement(ElementDe(quitte), ElementDe(ancien), ordreAncien, ElementDe(nouveau), ordre);
+        }
+        rearrangements.Clear();
+        // Garder le réarrangement quelques secondes : le H libéré rejoint souvent O juste après (H₂ + O -> H₂O)
+        if (rearrangement != null) { dernierRearrangement = rearrangement; tempsRearrangement = Time.time; }
+        else if (Time.time - tempsRearrangement < 8f) rearrangement = dernierRearrangement;
+        if (e1 != null && e2 != null && molecule != null)
+        {
+            var atomesMolecule = molecule.atoms.Where(a => a != null).ToList();
+            var (formule, nom) = FormuleChimique.Molecule(atomesMolecule.Select(ElementDe));
+            var explication = complete
+                ? ExplicationsChimie.MoleculeComplete(
+                    atomesMolecule.Select(a => (ElementDe(a), a.liaisonsActives)).ToList(),
+                    molecule.bonds.Where(b => b.estFormee && b.atome1 != null && b.atome2 != null)
+                        .Select(b => new ExplicationsChimie.LiaisonMolecule { a = ElementDe(b.atome1), b = ElementDe(b.atome2), ordre = b.ordreLiaison }).ToList(),
+                    formule, nom, rearrangement)
+                : ExplicationsChimie.Covalente(e1, e2, ordre, LiaisonsLibres(molecule), formule, nom, rearrangement);
+            string forme = complete ? FormeDe(molecule) : null;
+            if (forme != null) explication.corps += "\n" + forme;
+            if (complete && LiaisonsHydrogene.ModeActif)
+            {
+                int completes = molecules.Count(m => m.atoms.Count > 1 && LiaisonsLibres(m) == 0);
+                bool polarise = HydrogenesPolarises().Any(x => molecule.atoms.Contains(x.h));
+                explication.corps += ExplicationsChimie.SuiteHydrogene(completes, polarise);
+            }
+            ExplicationLiaison.Afficher(explication, milieu);
+        }
     }
+
+    // Liaisons rompues au profit d'une liaison plus solide, en attente d'être expliquées (atome qui part, ancien partenaire, ordre)
+    private string dernierRearrangement;
+    private float tempsRearrangement = -100f;
+    private readonly List<(AtomController quitte, AtomController ancien, int ordre)> rearrangements = new List<(AtomController, AtomController, int)>();
+
+    void NoterRearrangement(AtomController quitte, LiaisonData ancienne)
+    {
+        var ancien = ancienne.atome1 == quitte ? ancienne.atome2 : ancienne.atome1;
+        rearrangements.Add((quitte, ancien, ancienne.ordreLiaison));
+    }
+
+    static int LiaisonsLibres(Molecule molecule) =>
+        molecule.atoms.Where(a => a != null).Sum(a => Mathf.Max(0, a.valence - a.liaisonsActives));
 
     void CreerLiaisonVisuelle(LiaisonData liaison)
     {
         foreach (var vis in liaison.liaisonsVisuelles) Destroy(vis);
         liaison.liaisonsVisuelles.Clear();
 
+        // Modèle « boules et bâtons » : un bâton fin gris clair par doublet partagé (1 simple, 2 double, 3 triple).
+        // (Le prefab d'origine, une forme ovale rouge-jaune, rendait les liaisons multiples illisibles.)
         for (int i = 0; i < liaison.ordreLiaison; i++)
         {
-            GameObject liaisonVisuelle;
-            if (prefabLiaison != null)
-                liaisonVisuelle = Instantiate(prefabLiaison, Vector3.zero, Quaternion.identity);
-            else
-                liaisonVisuelle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-
+            GameObject liaisonVisuelle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             liaisonVisuelle.name = $"Liaison_{liaison.atome1.name}_{liaison.atome2.name}_{i + 1}";
-
-            foreach (Collider c in liaisonVisuelle.GetComponentsInChildren<Collider>(true))
-                c.enabled = false;
-
-            Renderer renderer = liaisonVisuelle.GetComponent<Renderer>() ?? liaisonVisuelle.GetComponentInChildren<Renderer>();
-            if (renderer != null)
-            {
-                if (materiauLiaison != null) renderer.material = materiauLiaison;
-                else
-                {
-                    // "Standard" n'existe pas en URP
-                    Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                    Material mat = new Material(shader);
-                    mat.color = couleurLiaison;
-                    renderer.material = mat;
-                }
-            }
+            Destroy(liaisonVisuelle.GetComponent<Collider>());
+            var rendu = liaisonVisuelle.GetComponent<Renderer>();
+            rendu.sharedMaterial = MateriauBaton;
+            rendu.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             liaison.liaisonsVisuelles.Add(liaisonVisuelle);
         }
         MettreAJourLiaisonsVisuelles(liaison);
@@ -468,6 +514,23 @@ public class CovalentBondSystem : MonoBehaviour
         if (distance > distanceAttraction * 1.5f)
         {
             RompreLiaison(liaison);
+        }
+    }
+
+    const float DiametreBaton = 0.016f;   // m
+    static Material materiauBaton;
+    static Material MateriauBaton
+    {
+        get
+        {
+            if (materiauBaton != null) return materiauBaton;
+            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");   // "Standard" n'existe pas en URP
+            materiauBaton = new Material(shader) { name = "BatonLiaison" };
+            var gris = new Color(0.86f, 0.86f, 0.88f);
+            materiauBaton.color = gris;
+            if (materiauBaton.HasProperty("_BaseColor")) materiauBaton.SetColor("_BaseColor", gris);
+            if (materiauBaton.HasProperty("_Smoothness")) materiauBaton.SetFloat("_Smoothness", 0.5f);
+            return materiauBaton;
         }
     }
 
@@ -483,10 +546,14 @@ public class CovalentBondSystem : MonoBehaviour
         if (dist < 1e-6f) return;
         Vector3 u = dir / dist;
 
-        Vector3 decalageDir = Vector3.Cross(u, Vector3.up).normalized;
+        // Bâtons d'une liaison multiple écartés face au joueur (côte à côte, pas l'un derrière l'autre)
+        var cam = Camera.main;
+        Vector3 versJoueur = cam != null ? cam.transform.position - (pos1 + pos2) * 0.5f : Vector3.back;
+        Vector3 decalageDir = Vector3.Cross(u, versJoueur).normalized;
+        if (decalageDir.sqrMagnitude < 0.1f) decalageDir = Vector3.Cross(u, Vector3.up).normalized;
         if (decalageDir.sqrMagnitude < 0.1f) decalageDir = Vector3.Cross(u, Vector3.right).normalized;
 
-        float espacement = epaisseurLiaison * 2.5f;
+        float espacement = DiametreBaton * 3.2f;   // 5 cm entre deux bâtons : bien distincts à 2 m
         float decalageInitial = -espacement * (liaison.ordreLiaison - 1) / 2f;
 
         for (int i = 0; i < liaison.liaisonsVisuelles.Count; i++)
@@ -501,11 +568,11 @@ public class CovalentBondSystem : MonoBehaviour
 
             t.position = centre;
 
-            switch (axeCylindre)
+            switch (CylinderAxis.Y)   // cylindre primitif : axe Y
             {
                 case CylinderAxis.Y:
                     t.rotation = Quaternion.FromToRotation(Vector3.up, u);
-                    t.localScale = new Vector3(epaisseurLiaison, longueur * 0.5f, epaisseurLiaison);
+                    t.localScale = new Vector3(DiametreBaton, longueur * 0.5f, DiametreBaton);
                     break;
                 case CylinderAxis.Z:
                     t.rotation = Quaternion.LookRotation(u, Vector3.up);
@@ -552,6 +619,11 @@ public class CovalentBondSystem : MonoBehaviour
         if (!liaisons.Contains(liaison)) return;
 
         Molecule parentMolecule = FindMoleculeForAtom(liaison.atome1);
+
+        if (liaison.estFormee && !nettoyageEnCours)
+            RetourSensoriel.Jouer(RetourSensoriel.Evenement.Rupture,
+                (liaison.atome1.GetNoyauPosition() + liaison.atome2.GetNoyauPosition()) * 0.5f,
+                liaison.atome1.gameObject, liaison.atome2.gameObject);
 
         liaison.estFormee = false;
         liaison.enAttraction = false;
@@ -628,6 +700,7 @@ public class CovalentBondSystem : MonoBehaviour
                 if (newMolecule.atoms.Count > 1)
                 {
                     molecules.Add(newMolecule);
+                    miseEnForme[newMolecule] = Time.time;
                     UpdateMoleculeName(newMolecule);
                 }
                 else if (newMolecule.atoms.Count == 1)
@@ -674,11 +747,16 @@ public class CovalentBondSystem : MonoBehaviour
         // 1. Créer une copie pour éviter les modifications pendant l'itération
         List<LiaisonData> liaisonsACopier = new List<LiaisonData>(liaisons);
         
-        // 2. Supprimer chaque liaison individuellement
+        dernierRearrangement = null;
+        rearrangements.Clear();
+
+        // 2. Supprimer chaque liaison individuellement (sans le son de rupture)
+        nettoyageEnCours = true;
         foreach (var liaison in liaisonsACopier)
         {
             RompreLiaison(liaison);
         }
+        nettoyageEnCours = false;
         
         // 3. NOUVEAU : Nettoyage final pour s'assurer que tout est propre
         NettoyageFinalAtomes();
@@ -762,6 +840,126 @@ public class CovalentBondSystem : MonoBehaviour
         return null;
     }
 
+    // ---------- Déplacer une molécule d'un bloc (mode liaison hydrogène) ----------
+    // Quand le joueur tient un atome d'une molécule, les autres atomes le suivent sans se déformer
+    // (sinon on étire les liaisons et on ne peut pas approcher une molécule d'une autre).
+
+    private readonly Dictionary<Molecule, (AtomController tenu, Quaternion main, List<(AtomController a, Vector3 pos, Quaternion rot)> rel)> deplacements =
+        new Dictionary<Molecule, (AtomController, Quaternion, List<(AtomController, Vector3, Quaternion)>)>();
+
+    /// <summary>Molécules déplacées d'un bloc quand on en tient un atome (activé en mode liaison hydrogène).</summary>
+    public static bool MoleculesRigides => LiaisonsHydrogene.ModeActif;
+
+    // Aussi au début de Update : si la main a beaucoup bougé, les atomes suivent avant le contrôle des distances
+    // (sinon la liaison semble étirée et se rompt)
+    void LateUpdate()
+    {
+        AnimerFormes();
+        SuivreMoleculesTenues();
+    }
+
+    // ---------- Forme réelle des molécules (VSEPR) ----------
+
+    const float DureeForme = 0.8f;   // s pour que la molécule se replie
+    private readonly Dictionary<Molecule, float> miseEnForme = new Dictionary<Molecule, float>();
+
+    void AnimerFormes()
+    {
+        foreach (var kv in miseEnForme.ToList())
+        {
+            var m = kv.Key;
+            bool fini = Time.time - kv.Value > DureeForme;
+            if (molecules.Contains(m))
+                AppliquerForme(m, fini ? 1f : 1f - Mathf.Exp(-10f * Time.deltaTime));
+            if (fini || !molecules.Contains(m)) miseEnForme.Remove(m);
+        }
+    }
+
+    void AppliquerForme(Molecule m, float avance)
+    {
+        var atomesM = m.atoms.Where(a => a != null).ToList();
+        if (atomesM.Count < 2) return;
+        var tenu = atomesM.FirstOrDefault(a => a.GetComponent<AtomeVR>() is AtomeVR vr && vr.EstTenu);
+        var ordres = m.bonds.Where(b => b.estFormee && b.atome1 != null && b.atome2 != null)
+                            .Select(b => (b.atome1.transform, b.atome2.transform, b.ordreLiaison)).ToList();
+        var cam = Camera.main;
+        var cibles = GeometrieMolecule.Cibles(atomesM.Select(a => a.transform).ToList(),
+            atomesM.ToDictionary(a => a.transform, ElementDe), ordres, tenu != null ? tenu.transform : null,
+            cam != null ? cam.transform.position : atomesM[0].transform.position - Vector3.forward * 2f);
+        foreach (var kv in cibles)
+            if (tenu == null || kv.Key != tenu.transform)
+                kv.Key.position = Vector3.Lerp(kv.Key.position, kv.Value, avance);
+        foreach (var l in m.bonds) MettreAJourLiaisonsVisuelles(l);
+    }
+
+    /// <summary>Forme de la molécule autour de son atome central (texte pour les explications), null pour 2 atomes.</summary>
+    string FormeDe(Molecule m)
+    {
+        var atomesM = m.atoms.Where(a => a != null).ToList();
+        if (atomesM.Count < 3) return null;
+        var centre = atomesM.OrderByDescending(a => m.bonds.Count(b => b.estFormee && (b.atome1 == a || b.atome2 == a))).First();
+        int n = m.bonds.Count(b => b.estFormee && (b.atome1 == centre || b.atome2 == centre));
+        var e = ElementDe(centre);
+        int doublets = GeometrieMolecule.DoubletsNonLiants(e, centre.liaisonsActives);
+        if (n < 2 || e == null) return null;
+        return $"Forme : {GeometrieMolecule.NomForme(n, doublets)} autour de {e.Symbole}. Ses {n} liaisons" +
+               (doublets > 0 ? $" et ses {doublets} doublet{(doublets > 1 ? "s" : "")} non liant{(doublets > 1 ? "s" : "")}" : "") +
+               " se repoussent et s'écartent le plus possible.";
+    }
+
+    void SuivreMoleculesTenues()
+    {
+        if (!MoleculesRigides) { deplacements.Clear(); return; }
+        foreach (var m in molecules)
+        {
+            m.atoms.RemoveAll(a => a == null);
+            var tenu = m.atoms.FirstOrDefault(a => a.GetComponent<AtomeVR>() is AtomeVR vr && vr.EstTenu);
+            if (tenu == null || miseEnForme.ContainsKey(m)) { deplacements.Remove(m); continue; }
+            var main = tenu.GetComponent<AtomeVR>().RotationMain;
+            if (!deplacements.TryGetValue(m, out var d) || d.tenu != tenu)
+            {
+                var inv = Quaternion.Inverse(main);
+                d = (tenu, main, m.atoms.Where(a => a != tenu)
+                    .Select(a => (a, inv * (a.transform.position - tenu.transform.position), inv * a.transform.rotation)).ToList());
+                deplacements[m] = d;
+            }
+            foreach (var (a, pos, rot) in d.rel)
+                if (a != null) a.transform.SetPositionAndRotation(tenu.transform.position + main * pos, main * rot);
+            foreach (var l in m.bonds) MettreAJourLiaisonsVisuelles(l);
+        }
+    }
+
+    // ---------- API pour la liaison hydrogène ----------
+
+    public Molecule MoleculeDe(AtomController atome) => FindMoleculeForAtom(atome);
+
+    static bool TresElectronegatif(ElementChimique e) => e != null && (e.Symbole == "N" || e.Symbole == "O" || e.Symbole == "F");
+
+    /// <summary>Les H liés (covalence) à un N, O ou F : ils portent une charge partielle δ+.</summary>
+    public List<(AtomController h, AtomController porteur)> HydrogenesPolarises()
+    {
+        var r = new List<(AtomController, AtomController)>();
+        foreach (var l in liaisons)
+        {
+            if (!l.estFormee || l.atome1 == null || l.atome2 == null) continue;
+            var e1 = ElementDe(l.atome1);
+            var e2 = ElementDe(l.atome2);
+            if (e1?.Symbole == "H" && TresElectronegatif(e2)) r.Add((l.atome1, l.atome2));
+            else if (e2?.Symbole == "H" && TresElectronegatif(e1)) r.Add((l.atome2, l.atome1));
+        }
+        return r;
+    }
+
+    /// <summary>Les N, O, F engagés dans une molécule : leurs doublets non liants peuvent attirer un H δ+.</summary>
+    public List<AtomController> AtomesAccepteurs() =>
+        atomes.Where(a => a != null && TresElectronegatif(ElementDe(a)) && FindMoleculeForAtom(a) != null).ToList();
+
+    public static ElementChimique ElementDeAtome(AtomController a) => ElementDe(a);
+
+    /// <summary>Formule usuelle de la molécule (texte riche) et son nom s'il est connu.</summary>
+    public static (string formule, string nom) FormuleDe(Molecule m) =>
+        FormuleChimique.Molecule(m.atoms.Where(a => a != null).Select(ElementDe));
+
     private Molecule FindMoleculeForAtom(AtomController atom)
     {
         foreach (var molecule in molecules)
@@ -774,73 +972,29 @@ public class CovalentBondSystem : MonoBehaviour
         return null;
     }
 
+    // Étiquette au-dessus de la molécule : formule usuelle, nom s'il est connu, complète ou non
     void UpdateMoleculeName(Molecule molecule)
     {
-        string name = GenerateMoleculeName(molecule);
-
+        molecule.atoms.RemoveAll(a => a == null);
         if (molecule.moleculeNameObject == null)
-        {
-            molecule.moleculeNameObject = new GameObject("MoleculeName");
-            TextMeshPro textMesh = molecule.moleculeNameObject.AddComponent<TextMeshPro>();
-            textMesh.alignment = TextAlignmentOptions.Center;
-            textMesh.fontSize = moleculeNameSize;
-            textMesh.color = Color.white;
-        }
+            molecule.moleculeNameObject = EtiquetteChimie.Creer("MoleculeName").gameObject;   // nom cherché par le nettoyage
 
-        Vector3 center = molecule.GetCenterOfMass();
-        Vector3 verticalOffset = Vector3.up * nameVerticalOffset;
-        molecule.moleculeNameObject.transform.position = center + verticalOffset;
-        molecule.moleculeNameObject.GetComponent<TextMeshPro>().text = name;
+        var texte = molecule.moleculeNameObject.GetComponent<TextMeshPro>();
+        texte.text = EtiquetteChimie.TexteMolecule(molecule.atoms.Select(ElementDe), LiaisonsLibres(molecule));
+        EtiquetteChimie.Placer(texte, molecule.atoms.Select(a => a.GetNoyauTransform()));
     }
 
-    private string GenerateMoleculeName(Molecule molecule)
+    static ElementChimique ElementDe(AtomController atome)
     {
-        Dictionary<string, int> elementCounts = new Dictionary<string, int>();
-        foreach (var atom in molecule.atoms)
-        {
-            AtomClickable clickable = atom.GetComponent<AtomClickable>();
-            if (clickable != null)
-            {
-                string symbol = GetElementSymbol(clickable.elementName);
-                if (elementCounts.ContainsKey(symbol))
-                {
-                    elementCounts[symbol]++;
-                }
-                else
-                {
-                    elementCounts[symbol] = 1;
-                }
-            }
-        }
-
-        StringBuilder formula = new StringBuilder();
-        var sortedSymbols = elementCounts.Keys.ToList();
-        sortedSymbols.Sort();
-
-        foreach (var symbol in sortedSymbols)
-        {
-            formula.Append(symbol);
-            if (elementCounts[symbol] > 1)
-            {
-                formula.Append($"<sub>{elementCounts[symbol]}</sub>");
-            }
-        }
-
-        return formula.ToString();
+        var clic = atome.GetComponent<AtomClickable>();
+        return ElementsChimiques.Trouver(clic != null ? clic.elementName : atome.name);
     }
 
-    private string GetElementSymbol(string elementName)
+    /// <summary>Texte de l'étiquette de la molécule qui contient cet atome (null s'il n'est pas lié) — pour les tests.</summary>
+    public string TexteMoleculeDe(AtomController atome)
     {
-        switch (elementName)
-        {
-            case "Hydrogène": return "H";
-            case "Oxygène": return "O";
-            case "Carbone": return "C";
-            case "Azote": return "N";
-            default:
-                if (elementName.Length > 0) return elementName.Substring(0, 1);
-                return "?";
-        }
+        var m = FindMoleculeForAtom(atome);
+        return m != null && m.moleculeNameObject != null ? m.moleculeNameObject.GetComponent<TextMeshPro>().text : null;
     }
 
     // // 🆕 AJOUTER ICI LES NOUVELLES FONCTIONS DE NETTOYAGE 🆕

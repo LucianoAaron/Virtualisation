@@ -160,6 +160,71 @@ public class IonBondSystem : MonoBehaviour
             
         // Traiter les transferts d'électrons en cours
         TraiterTransfertsElectrons();
+
+        MettreAJourEtiquettes();
+    }
+
+    // ============ ÉTIQUETTES DES COMPOSÉS ============
+
+    private readonly List<TextMeshPro> etiquettes = new List<TextMeshPro>();
+    private bool nettoyageEnCours;
+
+    /// <summary>Une étiquette par cristal, et une par groupe d'ions liés hors cristal : formule, nom, charge.</summary>
+    void MettreAJourEtiquettes()
+    {
+        var groupes = new List<(List<IonAtomController> ions, bool cristal)>();
+        var places = new HashSet<IonAtomController>();
+        foreach (var cristal in cristaux)
+        {
+            var ions = cristal.ions.Where(i => i != null).ToList();
+            if (ions.Count == 0) continue;
+            groupes.Add((ions, true));
+            places.UnionWith(ions);
+        }
+        foreach (var liaison in liaisonsIoniques)
+        {
+            if (liaison.cation == null || liaison.anion == null || places.Contains(liaison.cation)) continue;
+            // Parcours des ions reliés entre eux par des liaisons ioniques
+            var groupe = new List<IonAtomController>();
+            var aVoir = new Queue<IonAtomController>(new[] { liaison.cation });
+            places.Add(liaison.cation);
+            while (aVoir.Count > 0)
+            {
+                var ion = aVoir.Dequeue();
+                groupe.Add(ion);
+                foreach (var l in liaisonsIoniques)
+                {
+                    if (l.cation == null || l.anion == null) continue;
+                    var autre = l.cation == ion ? l.anion : l.anion == ion ? l.cation : null;
+                    if (autre != null && places.Add(autre)) aVoir.Enqueue(autre);
+                }
+            }
+            groupes.Add((groupe, false));
+        }
+
+        for (int i = 0; i < groupes.Count; i++)
+        {
+            if (i == etiquettes.Count) etiquettes.Add(EtiquetteChimie.Creer("EtiquetteIonique"));
+            var t = etiquettes[i];
+            if (t == null) { t = etiquettes[i] = EtiquetteChimie.Creer("EtiquetteIonique"); }
+            string texte = EtiquetteChimie.TexteIonique(
+                groupes[i].ions.Select(ion => (ElementsChimiques.Trouver(ion.elementName) ?? ElementsChimiques.Trouver(ion.elementSymbol), ion.chargeFormelle)),
+                groupes[i].cristal);
+            if (t.text != texte) t.text = texte;
+            if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+            EtiquetteChimie.Placer(t, groupes[i].ions.Select(ion => ion.transform));
+        }
+        for (int i = groupes.Count; i < etiquettes.Count; i++)
+            if (etiquettes[i] != null && etiquettes[i].gameObject.activeSelf) etiquettes[i].gameObject.SetActive(false);
+    }
+
+    /// <summary>Textes des étiquettes visibles (pour les tests).</summary>
+    public List<string> TextesEtiquettes() =>
+        etiquettes.Where(t => t != null && t.gameObject.activeSelf).Select(t => t.text).ToList();
+
+    void OnDestroy()
+    {
+        foreach (var t in etiquettes) if (t != null) Destroy(t.gameObject);
     }
 
     void TrouverAtomesScene()
@@ -186,8 +251,10 @@ public class IonBondSystem : MonoBehaviour
                 
                 float distance = Vector3.Distance(atome1.GetNoyauPosition(), atome2.GetNoyauPosition());
                 
-                // Évaluer potentiel de liaison ionique
-                if (!atome1.estIon && !atome2.estIon && atome1.PeutFormerLiaisonIonique(atome2))
+                // Évaluer potentiel de liaison ionique (un électron à la fois, tant que chacun peut encore
+                // céder / recevoir : Mg peut se lier à deux Cl, O à deux Na…)
+                var paire = (Mathf.Min(atome1.GetInstanceID(), atome2.GetInstanceID()), Mathf.Max(atome1.GetInstanceID(), atome2.GetInstanceID()));
+                if (!SontLies(atome1, atome2) && atome1.PeutFormerLiaisonIonique(atome2))
                 {
                     if (distance <= distanceTransfertElectron)
                     {
@@ -199,8 +266,43 @@ public class IonBondSystem : MonoBehaviour
                         AppliquerAttractionPreIonique(atome1, atome2, distance);
                     }
                 }
+                else if (!SontLies(atome1, atome2) && distance <= distanceTransfertElectron && !EnTransfert(atome1, atome2))
+                {
+                    // Le joueur colle deux atomes qui ne peuvent pas se lier : on explique pourquoi (une fois par rapprochement)
+                    if (refusSignales.Add(paire))
+                        ExplicationLiaison.Afficher(ExplicationsChimie.IoniqueImpossible(atome1, atome2),
+                            (atome1.GetNoyauPosition() + atome2.GetNoyauPosition()) * 0.5f);
+                }
+                if (distance > distanceAttraction) refusSignales.Remove(paire);
             }
         }
+    }
+
+    private readonly HashSet<(int, int)> refusSignales = new HashSet<(int, int)>();
+
+    bool SontLies(IonAtomController a, IonAtomController b) =>
+        liaisonsIoniques.Any(l => (l.cation == a && l.anion == b) || (l.cation == b && l.anion == a));
+
+    bool EnTransfert(IonAtomController a, IonAtomController b) =>
+        transfertsEnCours.Concat(transfertsEnAttente).Any(t => t.donneur == a || t.accepteur == a || t.donneur == b || t.accepteur == b);
+
+    /// <summary>Ions reliés (directement ou non) à cet ion par des liaisons ioniques, lui compris.</summary>
+    public List<IonAtomController> GroupeDe(IonAtomController depart)
+    {
+        var groupe = new List<IonAtomController>();
+        var aVoir = new Queue<IonAtomController>(new[] { depart });
+        var vus = new HashSet<IonAtomController> { depart };
+        while (aVoir.Count > 0)
+        {
+            var ion = aVoir.Dequeue();
+            groupe.Add(ion);
+            foreach (var l in liaisonsIoniques)
+            {
+                var autre = l.cation == ion ? l.anion : l.anion == ion ? l.cation : null;
+                if (autre != null && vus.Add(autre)) aVoir.Enqueue(autre);
+            }
+        }
+        return groupe;
     }
 
     void AppliquerAttractionPreIonique(IonAtomController atome1, IonAtomController atome2, float distance)
@@ -360,7 +462,7 @@ public class IonBondSystem : MonoBehaviour
         lumiereFlash.type = LightType.Point;
         lumiereFlash.color = Color.white;
         lumiereFlash.intensity = 3f;
-        lumiereFlash.range = 5f;
+        lumiereFlash.range = 0.8f;   // éclair local (à 5 m, il illuminait toute la salle)
         
         StartCoroutine(AnimerFlash(flash, lumiereFlash));
     }
@@ -384,12 +486,10 @@ public class IonBondSystem : MonoBehaviour
 
     void FinalisarTransfertIonique(TransfertElectron transfert)
     {
-        // Transformer les atomes en ions
-        int chargeDonneur = transfert.donneur.GetChargePreferee(transfert.accepteur);
-        int chargeAccepteur = transfert.accepteur.GetChargePreferee(transfert.donneur);
-        
-        transfert.donneur.TransformerEnIon(chargeDonneur);
-        transfert.accepteur.TransformerEnIon(chargeAccepteur);
+        // Un électron passe du donneur à l'accepteur
+        if (!transfert.donneur.PeutDonner || !transfert.accepteur.PeutRecevoir) return;
+        transfert.donneur.TransformerEnIon(transfert.donneur.chargeFormelle + 1);
+        transfert.accepteur.TransformerEnIon(transfert.accepteur.chargeFormelle - 1);
         
         // Masquer les noms individuels d'atomes
         MasquerNomAtome(transfert.donneur);
@@ -399,6 +499,11 @@ public class IonBondSystem : MonoBehaviour
         LiaisonIonique liaison = new LiaisonIonique(transfert.donneur, transfert.accepteur);
         CreerLiaisonElectrostatiqueVisuelle(liaison);
         liaisonsIoniques.Add(liaison);
+
+        Vector3 milieu = (transfert.donneur.GetNoyauPosition() + transfert.accepteur.GetNoyauPosition()) * 0.5f;
+        RetourSensoriel.Jouer(RetourSensoriel.Evenement.LiaisonIonique, milieu,
+            transfert.donneur.gameObject, transfert.accepteur.gameObject);
+        ExplicationLiaison.Afficher(ExplicationsChimie.Ionique(transfert.donneur, transfert.accepteur, GroupeDe(transfert.donneur)), milieu);
         
         Debug.Log($"Liaison ionique formée entre {transfert.donneur.elementSymbol}⁺ et {transfert.accepteur.elementSymbol}⁻");
     }
@@ -566,7 +671,9 @@ public class IonBondSystem : MonoBehaviour
         cristaux.Add(nouveauCristal);
         
         StartCoroutine(AnimerFormationCristal(nouveauCristal));
-        CreerNomCristal(nouveauCristal);
+        // Le nom du cristal est affiché par MettreAJourEtiquettes (même style que les autres composés)
+        RetourSensoriel.Jouer(RetourSensoriel.Evenement.MoleculeComplete, nouveauCristal.CalculerCentre(),
+            nouveauCristal.ions.Select(i => i.gameObject).ToArray());
         
         Debug.Log($"Cristal formé avec {nouveauCristal.ions.Count} ions");
     }
@@ -697,19 +804,31 @@ public class IonBondSystem : MonoBehaviour
 
     void RompreLiaisonIonique(LiaisonIonique liaison)
     {
+        if (!nettoyageEnCours && liaison.cation != null && liaison.anion != null)
+            RetourSensoriel.Jouer(RetourSensoriel.Evenement.Rupture,
+                (liaison.cation.GetNoyauPosition() + liaison.anion.GetNoyauPosition()) * 0.5f,
+                liaison.cation.gameObject, liaison.anion.gameObject);
+
         if (liaison.animationPulsation != null)
             StopCoroutine(liaison.animationPulsation);
         
         if (liaison.liaisonVisuelle != null)
             Destroy(liaison.liaisonVisuelle);
         
-        // Restaurer noms individuels si pas dans cristal
-        if (!EstDansCristal(liaison.cation))
-            AfficherNomAtome(liaison.cation);
-        if (!EstDansCristal(liaison.anion))
-            AfficherNomAtome(liaison.anion);
-        
         liaisonsIoniques.Remove(liaison);
+
+        // L'électron revient : les ions redeviennent (un peu plus) neutres et peuvent refaire une liaison.
+        // (Avant : ils restaient ions pour toujours et ne pouvaient plus jamais se lier.)
+        if (!nettoyageEnCours && liaison.cation != null && liaison.anion != null)
+        {
+            if (liaison.cation.chargeFormelle > 0) liaison.cation.TransformerEnIon(liaison.cation.chargeFormelle - 1);
+            if (liaison.anion.chargeFormelle < 0) liaison.anion.TransformerEnIon(liaison.anion.chargeFormelle + 1);
+        }
+
+        // Restaurer les noms des atomes qui ne sont plus liés du tout (ni cristal, ni autre liaison)
+        foreach (var ion in new[] { liaison.cation, liaison.anion })
+            if (ion != null && !EstDansCristal(ion) && !liaisonsIoniques.Any(l => l.cation == ion || l.anion == ion))
+                AfficherNomAtome(ion);
     }
 
     void SupprimerLiaisonIonique(LiaisonIonique liaison)
@@ -865,9 +984,11 @@ public class IonBondSystem : MonoBehaviour
         foreach (var cristal in cristaux.ToList())
             DetruireCristal(cristal);
         
-        // Rompre toutes les liaisons
+        // Rompre toutes les liaisons (sans le son de rupture)
+        nettoyageEnCours = true;
         foreach (var liaison in liaisonsIoniques.ToList())
             RompreLiaisonIonique(liaison);
+        nettoyageEnCours = false;
         
         // Restaurer tous les atomes
         foreach (var atome in atomes)
@@ -886,8 +1007,10 @@ public class IonBondSystem : MonoBehaviour
     {
         Debug.Log("Suppression de toutes les liaisons ioniques");
         
+        nettoyageEnCours = true;
         foreach (var liaison in liaisonsIoniques.ToList())
             RompreLiaisonIonique(liaison);
+        nettoyageEnCours = false;
         
         foreach (var cristal in cristaux.ToList())
             DetruireCristal(cristal);

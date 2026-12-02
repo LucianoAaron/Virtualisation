@@ -126,6 +126,10 @@ public class MenuManager : MonoBehaviour
         // Réinitialiser la sélection d'atomes quand on change de mode
         selectedAtomsForBonding.Clear();
 
+        // La fiche d'identité n'existe qu'en mode visualisation
+        if (newMode != EAppMode.AtomVisualization) FicheElement.Masquer();
+        ExplicationLiaison.Masquer();
+
         // Gérer l'état des scripts en fonction du mode
         // (Exemple : activer/désactiver l'interactivité du tableau périodique)
         // Pour l'instant, on se contente de changer l'état.
@@ -260,6 +264,10 @@ public class MenuManager : MonoBehaviour
         currentBondType = EBondType.Hydrogen;
         SetMode(EAppMode.Bonding_AtomSelection);
         if (liaisonSubMenu != null) liaisonSubMenu.SetActive(false);
+        LiaisonsHydrogene.Activer();
+        // Mode d'emploi : construire deux molécules, puis les approcher
+        if (atomManager != null && atomManager.SpawnPoint != null)
+            ExplicationLiaison.Afficher(ExplicationsChimie.GuideHydrogene(), atomManager.SpawnPoint.position);
 
         // NOUVEAU: Faire clignoter les atomes compatibles
         if (BondCompatibilityManager.Instance != null)

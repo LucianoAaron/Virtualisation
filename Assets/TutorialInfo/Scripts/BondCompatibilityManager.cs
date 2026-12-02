@@ -1,285 +1,102 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
+/// <summary>
+/// Quels éléments peuvent former quel type de liaison, et clignotement des cases correspondantes du tableau.
+/// Les règles sont déduites de la fiche des éléments (ElementsChimiques) au lieu d'une liste écrite à la main
+/// dont les noms ne correspondaient pas toujours aux cases du tableau :
+///  - covalente : non-métaux et métalloïdes (simple dès 1 liaison possible, double dès 2, triple dès 3) ;
+///  - ionique : ions du programme (ElementsChimiques.IonsDuProgramme) qui trouvent un partenaire de charge
+///    opposée avec Δχ ≥ 1,7 (même seuil que IonAtomController) ;
+///  - hydrogène : H, N, O, F — on construit H₂O, NH₃ ou HF, puis on approche deux molécules (voir LiaisonsHydrogene).
+/// </summary>
 public class BondCompatibilityManager : MonoBehaviour
 {
     public static BondCompatibilityManager Instance;
-    
-    [Header("Configuration des compatibilités")]
-    private Dictionary<string, List<BondSelectionUI.BondType>> elementBondCompatibility;
-    
+
+    const float SeuilIonique = 1.7f;
+    // Mode liaison hydrogène : on construit des molécules avec H et un atome très électronégatif (H₂O, NH₃, HF)
+    static readonly HashSet<string> LiaisonHydrogene = new HashSet<string> { "H", "N", "O", "F" };
+
+    private Dictionary<int, List<BondSelectionUI.BondType>> compatibilites;
+
     void Awake()
     {
         Instance = this;
-        InitializeBondCompatibilities();
+        Initialiser();
     }
-    
-    private void InitializeBondCompatibilities()
+
+    void Initialiser()
     {
-        elementBondCompatibility = new Dictionary<string, List<BondSelectionUI.BondType>>();
-        
-        // === LIAISONS COVALENTES SIMPLES ===
-        // Hydrogène - forme principalement des liaisons simples
-        elementBondCompatibility["Hydrogen"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Hydrogen 
-        };
-        
-        // Métaux alcalins - liaisons ioniques principalement
-        elementBondCompatibility["Lithium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic 
-        };
-        elementBondCompatibility["Sodium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic 
-        };
-        elementBondCompatibility["Potassium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic 
-        };
-        
-        // Métaux alcalino-terreux - liaisons ioniques
-        elementBondCompatibility["Magnesium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic 
-        };
-        elementBondCompatibility["Calcium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic 
-        };
-        
-        // === LIAISONS MULTIPLES ===
-        // Carbone - peut former toutes les liaisons covalentes
-        elementBondCompatibility["Carbone"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Double, 
-            BondSelectionUI.BondType.Triple 
-        };
-        
-        // Azote - liaisons simples, doubles et triples
-        elementBondCompatibility["Azote"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Double, 
-            BondSelectionUI.BondType.Triple,
-            BondSelectionUI.BondType.Hydrogen 
-        };
-        
-        // Oxygène - liaisons simples et doubles principalement
-        elementBondCompatibility["Oxygen"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Double,
-            BondSelectionUI.BondType.Hydrogen 
-        };
-        
-        // Soufre - similaire à l'oxygène
-        elementBondCompatibility["Soufre"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Double 
-        };
-        
-        // === HALOGÈNES ===
-        // Principalement des liaisons simples et ioniques
-        elementBondCompatibility["Fluor"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Ionic,
-            BondSelectionUI.BondType.Hydrogen 
-        };
-        elementBondCompatibility["Chlore"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Ionic 
-        };
-        elementBondCompatibility["Brome"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Ionic 
-        };
-        elementBondCompatibility["Iode"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Ionic 
-        };
-        
-        // === MÉTAUX DE TRANSITION ===
-        // Peuvent former des liaisons ioniques et quelques covalentes
-        elementBondCompatibility["Fer"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic, 
-            BondSelectionUI.BondType.Simple 
-        };
-        elementBondCompatibility["Cuivre"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic, 
-            BondSelectionUI.BondType.Simple 
-        };
-        elementBondCompatibility["Zinc"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic, 
-            BondSelectionUI.BondType.Simple 
-        };
-        
-        // === MÉTALLOÏDES ===
-        elementBondCompatibility["Silicium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Double 
-        };
-        elementBondCompatibility["Phosphore"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple, 
-            BondSelectionUI.BondType.Double, 
-            BondSelectionUI.BondType.Triple 
-        };
-        
-        // === MÉTAUX PAUVRES ===
-        elementBondCompatibility["Aluminium"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic, 
-            BondSelectionUI.BondType.Simple 
-        };
-        elementBondCompatibility["Plomb"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Ionic, 
-            BondSelectionUI.BondType.Simple 
-        };
-        
-        // === GAZ NOBLES ===
-        // Généralement inertes, mais quelques composés rares existent
-        elementBondCompatibility["Helium"] = new List<BondSelectionUI.BondType> { };
-        elementBondCompatibility["Neon"] = new List<BondSelectionUI.BondType> { };
-        elementBondCompatibility["Argon"] = new List<BondSelectionUI.BondType> { };
-        elementBondCompatibility["Xenon"] = new List<BondSelectionUI.BondType> 
-        { 
-            BondSelectionUI.BondType.Simple 
-        };
-        
-        Debug.Log($"Compatibilités de liaisons initialisées pour {elementBondCompatibility.Count} éléments");
+        compatibilites = new Dictionary<int, List<BondSelectionUI.BondType>>();
+        var ioniques = ElementsChimiques.Tous.Where(e => e.IoniqueEnCours).ToList();
+        foreach (var e in ElementsChimiques.Tous)
+        {
+            var types = new List<BondSelectionUI.BondType>();
+            if (e.ValenceCovalente >= 1) types.Add(BondSelectionUI.BondType.Simple);
+            if (e.ValenceCovalente >= 2) types.Add(BondSelectionUI.BondType.Double);
+            if (e.ValenceCovalente >= 3) types.Add(BondSelectionUI.BondType.Triple);
+            if (e.IoniqueEnCours && ioniques.Any(p => p.Cation != e.Cation &&
+                                               Mathf.Abs(p.Electronegativite - e.Electronegativite) >= SeuilIonique))
+                types.Add(BondSelectionUI.BondType.Ionic);
+            if (LiaisonHydrogene.Contains(e.Symbole)) types.Add(BondSelectionUI.BondType.Hydrogen);
+            compatibilites[e.Z] = types;
+        }
+        Debug.Log($"Compatibilités de liaisons déduites de la fiche des éléments : " +
+                  $"{compatibilites.Count(k => k.Value.Contains(BondSelectionUI.BondType.Simple))} covalents, " +
+                  $"{compatibilites.Count(k => k.Value.Contains(BondSelectionUI.BondType.Ionic))} ioniques");
     }
-    
-    // Retourne les types de liaisons possibles pour un élément
+
+    /// <summary>Types de liaisons possibles pour un élément (nom de case, nom français/anglais ou symbole).</summary>
     public List<BondSelectionUI.BondType> GetCompatibleBonds(string elementName)
     {
-        if (elementBondCompatibility.ContainsKey(elementName))
-        {
-            return elementBondCompatibility[elementName];
-        }
-        
-        // Par défaut, retourne la liaison simple si l'élément n'est pas défini
-        return new List<BondSelectionUI.BondType> { BondSelectionUI.BondType.Simple };
+        if (compatibilites == null) Initialiser();
+        var e = ElementsChimiques.Trouver(elementName);
+        if (e != null && compatibilites.TryGetValue(e.Z, out var types)) return types;
+        return new List<BondSelectionUI.BondType>();
     }
-    
-    // Retourne tous les éléments compatibles avec un type de liaison donné
+
+    /// <summary>Noms français des éléments compatibles avec un type de liaison.</summary>
     public List<string> GetElementsForBondType(BondSelectionUI.BondType bondType)
     {
-        List<string> compatibleElements = new List<string>();
-        
-        foreach (var kvp in elementBondCompatibility)
-        {
-            if (kvp.Value.Contains(bondType))
-            {
-                compatibleElements.Add(kvp.Key);
-            }
-        }
-        
-        Debug.Log($"Éléments compatibles avec {bondType}: {string.Join(", ", compatibleElements)}");
-        return compatibleElements;
+        if (compatibilites == null) Initialiser();
+        return compatibilites.Where(k => k.Value.Contains(bondType)).Select(k => ElementsChimiques.ParZ(k.Key).Nom).ToList();
     }
-    
-    // Vérifie si un élément peut former un type de liaison spécifique
-    public bool IsCompatible(string elementName, BondSelectionUI.BondType bondType)
-    {
-        List<BondSelectionUI.BondType> compatibleBonds = GetCompatibleBonds(elementName);
-        return compatibleBonds.Contains(bondType);
-    }
-    
-    // Méthode pour faire clignoter tous les atomes compatibles avec une liaison
-    public void HighlightCompatibleAtoms(BondSelectionUI.BondType bondType)
-    {
-        Debug.Log($"=== HIGHLIGHT DES ATOMES POUR LIAISON {bondType} ===");
-        
-        // Trouve tous les atomes dans la scène
-        AtomClickable[] allAtoms = FindObjectsByType<AtomClickable>(FindObjectsSortMode.None);
-        List<AtomClickable> allAtomsList = new List<AtomClickable>(allAtoms);
 
-        // Arrête tous les clignotements en cours
+    public bool IsCompatible(string elementName, BondSelectionUI.BondType bondType) =>
+        GetCompatibleBonds(elementName).Contains(bondType);
+
+    /// <summary>Fait clignoter les cases du tableau compatibles avec une liaison.</summary>
+    public void HighlightCompatibleAtoms(BondSelectionUI.BondType bondType) =>
+        FaireClignoter(nom => IsCompatible(nom, bondType), bondType.ToString());
+
+    /// <summary>Liaison covalente : cases compatibles avec une liaison simple, double ou triple.</summary>
+    public void HighlightCovalentCompatibleAtoms() =>
+        FaireClignoter(nom => IsCompatible(nom, BondSelectionUI.BondType.Simple), "covalente");
+
+    void FaireClignoter(System.Func<string, bool> compatible, string libelle)
+    {
+        var cases = FindObjectsByType<AtomClickable>(FindObjectsSortMode.None);
         if (ElementHighlighter.Instance != null)
-        {
-            ElementHighlighter.Instance.StopAllBlinking(allAtomsList);
-        }
-        
-        List<string> compatibleElements = GetElementsForBondType(bondType);
-        
-        int highlightedCount = 0;
-        
-        foreach (AtomClickable atom in allAtoms)
-        {
-            if (atom.isInScene) continue; // Ne pas faire clignoter les atomes déjà dans la scène
+            ElementHighlighter.Instance.StopAllBlinking(cases.ToList());
 
-            if (compatibleElements.Contains(atom.elementName))
-            {
-                atom.StartHighlight();
-                highlightedCount++;
-                Debug.Log($"Highlight activé pour : {atom.elementName}");
-            }
+        int n = 0;
+        foreach (AtomClickable c in cases)
+        {
+            if (c.isInScene) continue;   // seulement les cases du tableau, pas les atomes déjà apparus
+            if (!compatible(c.elementName)) continue;
+            c.StartHighlight();
+            n++;
         }
-        
-        Debug.Log($"Total d'atomes mis en surbrillance : {highlightedCount}");
+        Debug.Log($"Liaison {libelle} : {n} case(s) du tableau clignotent.");
     }
 
-    // ✅ NOUVELLE MÉTHODE : Gère spécifiquement le cas "Covalent"
-    public void HighlightCovalentCompatibleAtoms()
-    {
-        Debug.Log("=== HIGHLIGHT DES ATOMES POUR LIAISON COVALENTE (Simple, Double, Triple) ===");
-
-        AtomClickable[] allAtoms = FindObjectsByType<AtomClickable>(FindObjectsSortMode.None);
-        List<AtomClickable> allAtomsList = new List<AtomClickable>(allAtoms);
-
-        if (ElementHighlighter.Instance != null)
-        {
-            ElementHighlighter.Instance.StopAllBlinking(allAtomsList);
-        }
-
-        // Récupère les éléments pour chaque type de liaison covalente
-        List<string> simpleBondElements = GetElementsForBondType(BondSelectionUI.BondType.Simple);
-        List<string> doubleBondElements = GetElementsForBondType(BondSelectionUI.BondType.Double);
-        List<string> tripleBondElements = GetElementsForBondType(BondSelectionUI.BondType.Triple);
-
-        // Combine les listes et supprime les doublons
-        HashSet<string> allCovalentElements = new HashSet<string>(simpleBondElements);
-        allCovalentElements.UnionWith(doubleBondElements);
-        allCovalentElements.UnionWith(tripleBondElements);
-
-        int highlightedCount = 0;
-        foreach (AtomClickable atom in allAtoms)
-        {
-            if (atom.isInScene) continue; // Ne pas faire clignoter les atomes déjà dans la scène
-
-            if (allCovalentElements.Contains(atom.elementName))
-            {
-                atom.StartHighlight();
-                highlightedCount++;
-                Debug.Log($"Highlight COVALENT activé pour : {atom.elementName}");
-            }
-        }
-        Debug.Log($"Total d'atomes COVALENTS mis en surbrillance : {highlightedCount}");
-    }
-    
-    // Arrête tous les clignotements
+    /// <summary>Arrête tous les clignotements.</summary>
     public void StopAllHighlighting()
     {
         if (ElementHighlighter.Instance != null)
-        {
-            AtomClickable[] allAtoms = FindObjectsByType<AtomClickable>(FindObjectsSortMode.None);
-            ElementHighlighter.Instance.StopAllBlinking(new List<AtomClickable>(allAtoms));
-        }
-        
+            ElementHighlighter.Instance.StopAllBlinking(FindObjectsByType<AtomClickable>(FindObjectsSortMode.None).ToList());
         Debug.Log("Tous les clignotements arrêtés");
     }
 }

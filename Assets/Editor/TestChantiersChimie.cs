@@ -1,0 +1,577 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+/// <summary>
+/// Test des trois chantiers en mode Play (sans casque), en passant par les vraies cases du tableau :
+///  1. fiche unique des éléments (noms des cases, de l'AtomManager et des prefabs ; formules ; compatibilités) ;
+///  2. fiche d'identité en mode visualisation (les 118 cases) ;
+///  3. étiquettes, sons et vibrations des liaisons covalentes et ioniques.
+/// Enregistre des aperçus dans Builds/Apercus/Chimie.
+///   Unity.exe -batchmode -projectPath "..." -executeMethod TestChantiersChimie.Lancer -logFile test.log
+/// </summary>
+[InitializeOnLoad]
+public static class TestChantiersChimie
+{
+    const string Cle = "VirtualChimie.TestChantiersChimie";
+    const double DelaiMax = 420;
+    const string DossierApercus = "Builds/Apercus/Chimie";
+
+    static readonly StringBuilder log = new StringBuilder();
+    static readonly List<string> erreursJeu = new List<string>();
+    static int reussis, echecs;
+    static IEnumerator scenario;
+    static double reprise, debut;
+
+    static TestChantiersChimie()
+    {
+        if (SessionState.GetBool(Cle, false))
+            EditorApplication.playModeStateChanged += Etat;
+    }
+
+    [MenuItem("Virtual Chimie/Tester la fiche des éléments, la visualisation et les liaisons (mode Play)")]
+    public static void Lancer()
+    {
+        EditorSceneManager.OpenScene(EditorBuildSettings.scenes.First(s => s.enabled).path);
+        SessionState.SetBool(Cle, true);
+        EditorApplication.playModeStateChanged -= Etat;
+        EditorApplication.playModeStateChanged += Etat;
+        EditorApplication.isPlaying = true;
+    }
+
+    static void Etat(PlayModeStateChange etat)
+    {
+        if (etat != PlayModeStateChange.EnteredPlayMode) return;
+        Application.logMessageReceived += Journal;
+        scenario = Scenario();
+        debut = reprise = EditorApplication.timeSinceStartup;
+        EditorApplication.update += Avancer;
+    }
+
+    static void Journal(string message, string pile, LogType type)
+    {
+        if ((type == LogType.Error || type == LogType.Exception) && !message.Contains("XR") && !message.Contains("OpenXR"))
+            erreursJeu.Add($"{type}: {message.Split('\n')[0]}");
+    }
+
+    static void Avancer()
+    {
+        double maintenant = EditorApplication.timeSinceStartup;
+        if (maintenant - debut > DelaiMax) { Verifier(false, "délai maximal dépassé"); Fin(); return; }
+        if (maintenant < reprise) return;
+        bool continuer;
+        try { continuer = scenario.MoveNext(); }
+        catch (System.Exception e) { Verifier(false, "exception dans le scénario : " + e); continuer = false; }
+        if (!continuer) { Fin(); return; }
+        reprise = maintenant + (scenario.Current is float s ? s : 0f);
+    }
+
+    static void Fin()
+    {
+        EditorApplication.update -= Avancer;
+        Application.logMessageReceived -= Journal;
+        SessionState.EraseBool(Cle);
+        log.AppendLine($"\nErreurs/exceptions du jeu pendant le test : {erreursJeu.Count}");
+        foreach (var e in erreursJeu.Distinct().Take(15)) log.AppendLine("   " + e);
+        log.AppendLine($"RÉSULTAT : {reussis} réussi(s), {echecs} échec(s)");
+        Debug.Log("[TestChimie]\n" + log);
+        EditorApplication.Exit(echecs == 0 && erreursJeu.Count == 0 ? 0 : 1);
+    }
+
+    static void Verifier(bool ok, string quoi)
+    {
+        if (ok) reussis++; else echecs++;
+        log.AppendLine($"{(ok ? "OK   " : "ÉCHEC")} {quoi}");
+    }
+
+    // ---------------------------------------------------------------- scénario
+
+    static IEnumerator Scenario()
+    {
+        yield return 2f;
+        var menu = MenuManager.Instance;
+        var am = Object.FindObjectOfType<AtomManager>();
+        var cov = Object.FindObjectOfType<CovalentBondSystem>();
+        var ionique = Object.FindObjectOfType<IonBondSystem>();
+        Verifier(menu != null && am != null && cov != null && ionique != null, "MenuManager, AtomManager, CovalentBondSystem et IonBondSystem présents");
+        if (menu == null || am == null) yield break;
+        var cases = Object.FindObjectsOfType<AtomClickable>().Where(c => !c.isInScene).ToList();
+
+        // Sans casque, la caméra garde la position enregistrée dans la scène (50 m hors de la salle) :
+        // on la met là où serait la tête du joueur au départ (dans le casque, le suivi de tête s'en charge).
+        var rig = Object.FindObjectsOfType<Transform>().FirstOrDefault(t => t.name.StartsWith("XR Origin"));
+        if (Camera.main != null && rig != null)
+        {
+            Camera.main.transform.position = rig.position + Vector3.up * 1.6f;
+            Camera.main.transform.rotation = Quaternion.identity;
+        }
+
+        // ================= 1. Fiche unique des éléments
+        log.AppendLine("\n-- 1. Fiche unique des éléments");
+        var tous = ElementsChimiques.Tous;
+        Verifier(tous.Count == 118 && tous.Select((e, i) => e.Z == i + 1).All(x => x), "118 éléments numérotés de 1 à 118");
+        Verifier(tous.Select(e => e.Symbole).Distinct().Count() == 118, "symboles tous différents");
+        var fauxNoms = am.elementNames.Select((n, i) => (n, i)).Where(x => ElementsChimiques.Trouver(x.n)?.Z != x.i + 1).Select(x => x.n).ToList();
+        Verifier(fauxNoms.Count == 0, $"les 118 noms de l'AtomManager sont reconnus au bon numéro atomique {string.Join(", ", fauxNoms)}");
+        var fauxPrefabs = am.atomPrefabs.Select((p, i) => (p, i)).Where(x => ElementsChimiques.Trouver(x.p.GetComponent<AtomClickable>()?.elementName)?.Z != x.i + 1).Select(x => x.p.name).ToList();
+        Verifier(fauxPrefabs.Count == 0, $"les 118 prefabs sont reconnus au bon numéro atomique {string.Join(", ", fauxPrefabs)}");
+        var zCases = cases.Select(c => ElementsChimiques.Trouver(c.elementName)?.Z ?? 0).ToList();
+        Verifier(cases.Count == 118 && zCases.Distinct().Count() == 118 && !zCases.Contains(0),
+            $"les {cases.Count} cases du tableau désignent 118 éléments différents (non reconnues : {string.Join(", ", cases.Where(c => ElementsChimiques.Trouver(c.elementName) == null).Select(c => c.elementName))})");
+
+        VerifierMolecule(new[] { "H", "O", "H" }, "H<sub>2</sub>O", "eau");
+        VerifierMolecule(new[] { "H", "N", "H", "H" }, "NH<sub>3</sub>", "ammoniac");
+        VerifierMolecule(new[] { "Cl", "H" }, "HCl", "chlorure d'hydrogène");
+        VerifierMolecule(new[] { "O", "C", "O" }, "CO<sub>2</sub>", "dioxyde de carbone");
+        VerifierMolecule(new[] { "H", "C", "H", "H", "H" }, "CH<sub>4</sub>", "méthane");
+        VerifierMolecule(new[] { "N", "N" }, "N<sub>2</sub>", "diazote");
+        VerifierIonique(new[] { ("Na", 1), ("Cl", -1) }, "NaCl", "chlorure de sodium", 0);
+        VerifierIonique(new[] { ("Mg", 2), ("O", -2) }, "MgO", "oxyde de magnésium", 0);
+        VerifierIonique(new[] { ("Al", 3), ("Al", 3), ("O", -2), ("O", -2), ("O", -2) }, "Al<sub>2</sub>O<sub>3</sub>", "oxyde d'aluminium", 0);
+        VerifierIonique(new[] { ("Fe", 2), ("O", -2) }, "FeO", "oxyde de fer (II)", 0);
+        var mgcl = FormuleChimique.Ionique(new[] { (E("Mg"), 2), (E("Cl"), -1) });
+        Verifier(mgcl.charge == 1 && mgcl.conseil != null && mgcl.conseil.Contains("MgCl<sub>2</sub>") && mgcl.conseil.Contains("chlorure de magnésium"),
+            $"Mg²⁺ + Cl⁻ : charge {mgcl.charge}, « {mgcl.conseil} »");
+
+        // Compatibilités : clignotement des cases
+        menu.OnLiaisonCovalenteClicked(); yield return 0.3f;
+        var clignotent = Clignotent(cases);
+        Verifier(new[] { "H", "B", "C", "N", "O", "F", "Si", "P", "S", "Cl", "Br", "I" }.All(s => clignotent.Contains(s)) && !clignotent.Contains("Fe") && !clignotent.Contains("Ne") && !clignotent.Contains("Na"),
+            $"covalente : {clignotent.Count} cases clignotent, dont l'azote et le bore ; ni le fer, ni le néon, ni le sodium ({string.Join(" ", clignotent)})");
+        menu.OnQuitterClicked(); yield return 0.3f;
+        menu.OnLiaisonIoniqueClicked(); yield return 0.3f;
+        clignotent = Clignotent(cases);
+        var attendus = new[] { "Li", "Na", "K", "Mg", "Ca", "Ba", "Al", "Fe", "Cu", "Zn", "Ag", "F", "Cl", "Br", "I", "O", "S", "N" };
+        Verifier(clignotent.OrderBy(s => s).SequenceEqual(attendus.OrderBy(s => s)),
+            $"ionique : seulement les {attendus.Length} ions du programme clignotent ({clignotent.Count} : {string.Join(" ", clignotent)})");
+        menu.OnQuitterClicked(); yield return 0.3f;
+        menu.OnLiaisonHydrogeneClicked(); yield return 0.3f;
+        clignotent = Clignotent(cases);
+        Verifier(clignotent.OrderBy(s => s).SequenceEqual(new[] { "F", "H", "N", "O" }), $"hydrogène : {string.Join(" ", clignotent)}");
+        menu.OnQuitterClicked(); yield return 0.5f;
+
+        // ================= 2. Fiche d'identité en visualisation
+        log.AppendLine("\n-- 2. Fiche d'identité (mode visualisation)");
+        menu.OnVisualiserAtomeClicked(); yield return 0.5f;
+        var rates = new List<string>();
+        foreach (var c in cases.OrderBy(c => ElementsChimiques.Trouver(c.elementName)?.Z ?? 999))
+        {
+            c.SelectElementFromTable();
+            yield return 0.05f;
+            var atome = am.GetActiveAtoms().LastOrDefault();
+            var attendu = ElementsChimiques.Trouver(c.elementName);
+            var surAtome = atome != null ? ElementsChimiques.Trouver(atome.GetComponent<AtomClickable>()?.elementName) : null;
+            if (atome == null || am.GetActiveAtomCount() != 1 || FicheElement.Affiche != attendu || surAtome != attendu || FicheElement.Racine == null)
+                rates.Add($"{c.elementName}(atome={atome?.name}, fiche={FicheElement.Affiche?.Nom})");
+        }
+        Verifier(rates.Count == 0, $"les 118 cases font apparaître le bon atome et sa fiche (ratées : {string.Join(", ", rates)})");
+
+        // Étiquettes de nom tournées vers le joueur, lumières limitées à l'atome
+        Cliquer(cases, "Chlore");
+        yield return 0.3f;
+        var cl = am.GetActiveAtoms().LastOrDefault();
+        var pivot = cl != null ? cl.GetComponentInChildren<EtiquetteFaceJoueur>() : null;
+        if (pivot != null)
+        {
+            Vector3 versJoueur = Camera.main.transform.position - pivot.transform.position; versJoueur.y = 0f;
+            float alignement = Vector3.Dot(pivot.transform.forward, versJoueur.normalized);
+            var texte = pivot.GetComponentInChildren<MeshRenderer>();
+            Verifier(alignement > 0.99f && texte != null && texte.name.StartsWith("Nom_Atome") && pivot.name == "NameText",
+                $"étiquette du chlore tournée vers le joueur (alignement {alignement:0.00}), pivot '{pivot.name}'");
+            Apercu("etiquette_chlore", texte.bounds.center + Vector3.down * 0.05f, 0.7f);
+        }
+        else Verifier(false, "étiquette de nom du chlore préparée");
+        yield return 0.2f;
+        var portees = am.GetActiveAtoms().SelectMany(x => x.GetComponentsInChildren<Light>()).Select(l => l.range).ToList();
+        Verifier(portees.All(r => r <= 0.5f), $"lumières des atomes limitées à 50 cm ({string.Join(", ", portees.Select(r => r.ToString("0.00")))})");
+
+        foreach (string nom in new[] { "Oxygen", "Fer", "Uranium", "Neodym", "Helium" })
+        {
+            var c = cases.FirstOrDefault(x => x.elementName == nom);
+            if (c == null) continue;
+            c.SelectElementFromTable();
+            yield return 0.2f;
+            var atome = am.GetActiveAtoms().LastOrDefault();
+            var fiche = FicheElement.Racine;
+            if (atome == null || fiche == null) { Verifier(false, $"{nom} : atome et fiche visibles"); continue; }
+            var fond = fiche.Find("Fond");
+            float d = Vector3.Distance(fiche.position, atome.transform.position);
+            Verifier(d > 0.3f && d < 2.2f && FicheElement.DernierRecouvrement < 0.1f,
+                $"{FicheElement.Affiche.Nom} : fiche à {d:0.00} m de l'atome, {fond.localScale.x:0.00} × {fond.localScale.y:0.00} m, bas à {fiche.position.y - fond.localScale.y / 2f:0.00} m, " +
+                $"cache {FicheElement.DernierRecouvrement * 100:0} % de sa surface sur le tableau");
+            if (nom == "Oxygen")
+            {
+                var cm = Camera.main;
+                
+                log.AppendLine($"      caméra principale '{cm?.name}' en {cm?.transform.position} (rig {rig?.position}), atome {atome.transform.position}, fiche {fiche.position}, " +
+                               $"caméras : {string.Join(", ", Object.FindObjectsOfType<Camera>().Select(c => c.name + (c.CompareTag("MainCamera") ? "*" : "") + (c.enabled ? "" : "(off)")))}, " +
+                               $"écouteurs audio : {Object.FindObjectsOfType<AudioListener>().Length}");
+            }
+            Apercu($"visualisation_{FicheElement.Affiche.Symbole}", atome.transform.position + (fiche.position - atome.transform.position) * 0.5f, 0f);
+        }
+        menu.OnQuitterClicked(); yield return 0.3f;
+        Verifier(FicheElement.Racine == null, "la fiche disparaît en quittant");
+
+        // ================= 3. Liaisons : étiquettes, sons, vibrations
+        log.AppendLine("\n-- 3a. Covalente H + O + H par les cases du tableau");
+        menu.OnLiaisonCovalenteClicked(); yield return 0.3f;
+        Cliquer(cases, "Hydrogen"); Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen");
+        yield return 1.5f;
+        var a = am.GetActiveAtoms();
+        Verifier(a.Count == 3, $"3 atomes apparus ({a.Count})");
+        if (a.Count == 3)
+        {
+            GameObject h1 = a[0], o = a[1], h2 = a[2];
+            int avant = RetourSensoriel.Compteur;
+            Tenir(h1, Pres(o, h1, 0.45f));
+            yield return 1.5f;
+            string t1 = cov.TexteMoleculeDe(Cov(o)) ?? "";
+            Verifier(t1.Contains("HO") && t1.Contains("incomplète") && RetourSensoriel.Dernier == RetourSensoriel.Evenement.LiaisonSimple && RetourSensoriel.Compteur > avant,
+                $"1re liaison : son {RetourSensoriel.Dernier}, étiquette « {Plat(t1)} »");
+            Lacher(h1);
+            Tenir(h2, Pres(o, h2, 0.45f));
+            yield return 1.5f;
+            string t2 = cov.TexteMoleculeDe(Cov(o)) ?? "";
+            Verifier(t2.Contains("H<sub>2</sub>O") && t2.Contains("eau") && t2.Contains("complète") && !t2.Contains("incomplète") &&
+                     RetourSensoriel.Dernier == RetourSensoriel.Evenement.MoleculeComplete,
+                $"2e liaison : son {RetourSensoriel.Dernier}, étiquette « {Plat(t2)} »");
+            var ex = ExplicationLiaison.Derniere;
+            Verifier(ex.HasValue && ex.Value.type == "covalente" && ex.Value.titre == "Eau" && ex.Value.grand == "H<sub>2</sub>O" &&
+                     ex.Value.corps.Contains("Comment ?") && ex.Value.corps.Contains("Pourquoi cette formule ?") && ex.Value.corps.Contains("Ce qui est en jeu") &&
+                     ex.Value.corps.Contains("2 liaisons simples H–O") && ex.Value.corps.Contains("926") && ex.Value.corps.Contains("octet atteint") &&
+                     ExplicationLiaison.Racine != null && ExplicationLiaison.DernierRecouvrement < 0.15f,
+                $"explication covalente affichée : « {ex?.titre} », {ex?.corps.Length} caractères, cache {ExplicationLiaison.DernierRecouvrement * 100:0} % du tableau");
+            if (ExplicationLiaison.Racine != null)
+                Apercu("explication_covalente", ExplicationLiaison.Racine.position, 0f);
+            Lacher(h2);
+            yield return 0.3f;
+            var nomsVisibles = a.Count(x => x.GetComponentsInChildren<EtiquetteFaceJoueur>().Any());
+            Verifier(nomsVisibles == 0, $"noms des atomes masqués quand l'étiquette de la molécule s'affiche ({nomsVisibles} visibles)");
+            var portees2 = a.SelectMany(x => x.GetComponentsInChildren<Light>()).Select(l => l.range).ToList();
+            Verifier(portees2.Count > 0 && portees2.All(r => r <= 0.5f), $"lueurs des atomes liés limitées à 50 cm ({string.Join(", ", portees2.Select(r => r.ToString("0.00")))})");
+            var etiquette = Object.FindObjectsOfType<TMPro.TextMeshPro>().FirstOrDefault(t => t.name == "MoleculeName" && t.text == t2);
+            if (etiquette != null)
+            {
+                float haut = a.Max(x => x.transform.position.y + (x.GetComponent<AtomeVR>()?.RayonVisuel ?? 0f));
+                Verifier(etiquette.transform.position.y >= haut, $"étiquette au-dessus des atomes ({etiquette.transform.position.y:0.00} m ≥ {haut:0.00} m)");
+                Apercu("covalente_H2O", etiquette.transform.position + Vector3.down * 0.12f, 1.3f);
+            }
+            else Verifier(false, "étiquette MoleculeName trouvée");
+            Tenir(h2, Pres(o, h2, 2.5f));
+            yield return 1f;
+            Verifier(RetourSensoriel.Dernier == RetourSensoriel.Evenement.Rupture, $"rupture : son {RetourSensoriel.Dernier}");
+            Lacher(h2);
+        }
+
+        // ---- Forme réelle des molécules (VSEPR)
+        log.AppendLine("\n-- 3a bis. Forme réelle : H₂O coudée, NH₃ pyramidale, CO₂ linéaire");
+        foreach (var (centre, autres, angleAttendu, nomForme) in new[]
+        {
+            ("Oxygen", new[] { "Hydrogen", "Hydrogen" }, 104.5f, "coudée (104,5°)"),
+            ("Azote", new[] { "Hydrogen", "Hydrogen", "Hydrogen" }, 107f, "pyramidale (107°)"),
+            ("Carbone", new[] { "Oxygen", "Oxygen" }, 180f, "linéaire (180°)"),
+        })
+        {
+            menu.OnQuitterClicked(); yield return 0.8f;
+            menu.OnLiaisonCovalenteClicked(); yield return 0.3f;
+            Cliquer(cases, centre);
+            foreach (var x in autres) Cliquer(cases, x);
+            yield return 1.2f;
+            var at = am.GetActiveAtoms();
+            if (at.Count != autres.Length + 1) { Verifier(false, $"{centre} + {autres.Length} atomes apparus ({at.Count})"); continue; }
+            GameObject c = at[0];
+            foreach (var x in at.Skip(1))
+            {
+                Tenir(x, Pres(c, x, 0.45f)); yield return 1.2f; Lacher(x);
+            }
+            yield return 1.5f;
+            var liés = at.Skip(1).ToList();
+            var angles = new List<float>();
+            for (int i = 0; i < liés.Count; i++)
+                for (int j = i + 1; j < liés.Count; j++)
+                    angles.Add(Vector3.Angle(liés[i].transform.position - c.transform.position, liés[j].transform.position - c.transform.position));
+            var longueurs = liés.Select(x => Vector3.Distance(x.transform.position, c.transform.position)).ToList();
+            var ex = ExplicationLiaison.Derniere;
+            Verifier(Cov(c).liaisonsActives == Cov(c).valence && angles.All(a2 => Mathf.Abs(a2 - angleAttendu) < 3f) &&
+                     longueurs.All(l => Mathf.Abs(l - GeometrieMolecule.Longueur) < 0.02f) && ex.HasValue && ex.Value.corps.Contains(nomForme),
+                $"{ElementsChimiques.Trouver(centre).Symbole} : angles {string.Join(", ", angles.Select(a2 => a2.ToString("0.0")))}° (attendu {angleAttendu}°), " +
+                $"liaisons {string.Join(", ", longueurs.Select(l => l.ToString("0.00")))} m, explication « {ex?.titre} » {(ex.HasValue && ex.Value.corps.Contains(nomForme) ? "avec la forme" : "SANS la forme")}");
+            Apercu($"forme_{ElementsChimiques.Trouver(centre).Symbole}", c.transform.position, 1.2f);
+        }
+
+        log.AppendLine("\n-- 3b. Ionique Na + Cl");
+        menu.OnQuitterClicked(); yield return 1f;
+        menu.OnLiaisonIoniqueClicked(); yield return 0.3f;
+        Cliquer(cases, "Sodium"); Cliquer(cases, "Chlore");
+        yield return 1.5f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 2 && a.All(x => Ion(x) != null))
+        {
+            Tenir(a[0], Pres(a[1], a[0], 0.4f));
+            yield return 6f;
+            string t = ionique.TextesEtiquettes().FirstOrDefault() ?? "";
+            Verifier(t.Contains("NaCl") && t.Contains("chlorure de sodium") && RetourSensoriel.Dernier == RetourSensoriel.Evenement.LiaisonIonique,
+                $"Na⁺Cl⁻ : son {RetourSensoriel.Dernier}, étiquette « {Plat(t)} »");
+            var grands = Object.FindObjectsOfType<Renderer>().Where(r => (r is ParticleSystemRenderer || r is LineRenderer) && r.bounds.size.magnitude > 3f).ToList();
+            Verifier(a.All(x => x.GetComponentsInChildren<ParticleSystem>().Length == 0) && grands.Count == 0,
+                $"plus de particules sans matériau autour des ions (« rayon laser » rose) ; grands objets hors labo : {string.Join(", ", grands.Select(r => r.name))}");
+            Lacher(a[0]);
+            yield return 0.3f;
+            Apercu("ionique_NaCl", (a[0].transform.position + a[1].transform.position) / 2f + Vector3.up * 0.1f, 1.3f);
+        }
+        else Verifier(false, $"Na et Cl apparus avec le script ionique ({a.Count})");
+
+        // Rupture : l'électron revient, les atomes peuvent se relier
+        a = am.GetActiveAtoms();
+        if (a.Count == 2 && a.All(x => Ion(x) != null) && Ion(a[0]).estIon)
+        {
+            Tenir(a[0], Pres(a[1], a[0], 2.5f));
+            yield return 1.5f;
+            Verifier(Ion(a[0]).chargeFormelle == 0 && Ion(a[1]).chargeFormelle == 0, $"liaison rompue : l'électron revient (Na {Ion(a[0]).chargeFormelle}, Cl {Ion(a[1]).chargeFormelle})");
+            Tenir(a[0], Pres(a[1], a[0], 0.4f));
+            yield return 5f;
+            Verifier(Ion(a[0]).chargeFormelle == 1 && Ion(a[1]).chargeFormelle == -1, "Na et Cl se relient après une rupture (avant : restaient ions pour toujours)");
+            Lacher(a[0]);
+        }
+
+        log.AppendLine("\n-- 3c. Ionique Mg + 2 Cl -> MgCl₂ (un électron à la fois)");
+        menu.OnQuitterClicked(); yield return 1f;
+        Verifier(ionique.TextesEtiquettes().Count == 0, "les étiquettes disparaissent en quittant");
+        menu.OnLiaisonIoniqueClicked(); yield return 0.3f;
+        Cliquer(cases, "Magnesium"); Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore");
+        yield return 1.5f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 3 && a.All(x => Ion(x) != null))
+        {
+            GameObject mg = a[0], cl1 = a[1], cl2 = a[2];
+            Tenir(cl1, Pres(mg, cl1, 0.4f));
+            yield return 5f;
+            string t = ionique.TextesEtiquettes().FirstOrDefault() ?? "";
+            Verifier(Ion(mg).chargeFormelle == 1 && t.Contains("pas encore stables") && t.Contains("MgCl<sub>2</sub>"),
+                $"1er Cl : Mg{Ion(mg).chargeFormelle:+0;-0}, étiquette « {Plat(t)} » (pas « MgCl neutre »)");
+            Lacher(cl1);
+            Tenir(cl2, Pres(mg, cl2, 0.4f));
+            yield return 5f;
+            t = ionique.TextesEtiquettes().FirstOrDefault() ?? "";
+            var ex = ExplicationLiaison.Derniere;
+            Verifier(Ion(mg).chargeFormelle == 2 && t.Contains("MgCl<sub>2</sub>") && t.Contains("chlorure de magnésium") && t.Contains("neutre"),
+                $"2e Cl : Mg{Ion(mg).chargeFormelle:+0;-0}, étiquette « {Plat(t)} »");
+            Verifier(ex.HasValue && ex.Value.type == "ionique" && ex.Value.corps.Contains("Comment ?") && ex.Value.corps.Contains("néon"),
+                $"explication ionique : « {ex?.titre} » ({ex?.sousTitre})");
+            Lacher(cl2);
+            yield return 0.3f;
+            Apercu("ionique_MgCl2", mg.transform.position + Vector3.up * 0.1f, 1.4f);
+            if (ExplicationLiaison.Racine != null) Apercu("explication_ionique", ExplicationLiaison.Racine.position, 0f);
+        }
+        else Verifier(false, $"Mg et 2 Cl apparus avec le script ionique ({a.Count})");
+
+        log.AppendLine("\n-- 3d. Ionique Fe + Cl (Δχ 1,33 : refusé avant) et Na + K (impossible, expliqué)");
+        menu.OnQuitterClicked(); yield return 1f;
+        menu.OnLiaisonIoniqueClicked(); yield return 0.3f;
+        Cliquer(cases, "Fer"); Cliquer(cases, "Chlore");
+        yield return 1.5f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 2 && a.All(x => Ion(x) != null))
+        {
+            Tenir(a[1], Pres(a[0], a[1], 0.4f));
+            yield return 5f;
+            Verifier(Ion(a[0]).chargeFormelle == 1 && Ion(a[1]).chargeFormelle == -1, $"Fe–Cl se forme ({Ion(a[0]).chargeFormelle:+0;-0} / {Ion(a[1]).chargeFormelle:+0;-0})");
+            Lacher(a[1]);
+        }
+        else Verifier(false, $"Fe et Cl apparus ({a.Count})");
+        menu.OnQuitterClicked(); yield return 1f;
+        menu.OnLiaisonIoniqueClicked(); yield return 0.3f;
+        Cliquer(cases, "Sodium"); Cliquer(cases, "Potassium");
+        yield return 1.5f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 2)
+        {
+            Tenir(a[1], Pres(a[0], a[1], 0.4f));
+            yield return 2f;
+            var ex = ExplicationLiaison.Derniere;
+            Verifier(!Ion(a[0]).estIon && ex.HasValue && ex.Value.type == "impossible" && ex.Value.corps.Contains("deux métaux"),
+                $"Na + K : pas de liaison, explication « {ex?.titre} »");
+            Lacher(a[1]);
+        }
+
+        // ================= 4. Liaison hydrogène : l'élève construit deux molécules d'eau puis les approche
+        log.AppendLine("\n-- 4. Liaison hydrogène (construire H₂O deux fois, puis les approcher)");
+        menu.OnQuitterClicked(); yield return 1f;
+        menu.OnLiaisonHydrogeneClicked(); yield return 0.3f;
+        var guide = ExplicationLiaison.Derniere;
+        Verifier(guide.HasValue && guide.Value.type == "guide_hydrogene" && guide.Value.corps.Contains("Construis une molécule"),
+            $"mode d'emploi affiché en choisissant le mode (« {guide?.titre} / {guide?.sousTitre} »)");
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.5f;
+        a = am.GetActiveAtoms();
+        Verifier(a.Count == 6 && a.All(x => x.GetComponent<AtomController>() != null) && EcartMin(a) > 1.1f,
+            $"6 atomes isolés apparus (pas de molécule toute faite), écart min {EcartMin(a):0.00} m, aucun ne se lie tout seul");
+        Verifier(LiaisonsHydrogene.NombreLiaisons == 0 && a.All(x => Cov(x).liaisonsActives == 0), "aucune liaison à l'apparition");
+        if (a.Count == 6)
+        {
+            GameObject o1 = a[0], h1 = a[1], h2 = a[2], o2 = a[3], h3 = a[4], h4 = a[5];
+            // Molécule 1 : l'élève rapproche chaque H de O
+            Tenir(h1, Pres(o1, h1, 0.42f)); yield return 1.2f; Lacher(h1);
+            Tenir(h2, Pres(o1, h2, 0.42f)); yield return 1.2f; Lacher(h2);
+            var ex1 = ExplicationLiaison.Derniere;
+            Verifier(Cov(o1).liaisonsActives == 2 && ex1.HasValue && ex1.Value.titre == "Eau" && ex1.Value.corps.Contains("deuxième molécule"),
+                $"1re molécule d'eau construite, explication « {ex1?.titre} » + suite « construis une deuxième molécule »");
+            // Molécule 2
+            Tenir(h3, Pres(o2, h3, 0.42f)); yield return 1.2f; Lacher(h3);
+            Tenir(h4, Pres(o2, h4, 0.42f)); yield return 1.2f; Lacher(h4);
+            Verifier(Cov(o2).liaisonsActives == 2, "2e molécule d'eau construite");
+            Verifier(LiaisonsHydrogene.NombreLiaisons == 0, "pas de liaison hydrogène tant que les molécules sont loin");
+
+            // On attrape O de la 2e molécule et on l'approche d'un H de la 1re : la molécule suit d'un bloc
+            float dOH3 = Vector3.Distance(o2.transform.position, h3.transform.position);
+            var vr = o2.GetComponent<AtomeVR>();
+            vr.tenuSimule = true;
+            yield return 0.1f;
+            Vector3 cible = h1.transform.position + (h1.transform.position - o1.transform.position).normalized * 0.5f;
+            Tenir(o2, cible);
+            yield return 1f;
+            Verifier(Mathf.Abs(Vector3.Distance(o2.transform.position, h3.transform.position) - dOH3) < 0.02f && Cov(o2).liaisonsActives == 2,
+                $"la 2e molécule se déplace d'un bloc (O–H : {dOH3:0.00} m avant, {Vector3.Distance(o2.transform.position, h3.transform.position):0.00} m après)");
+            var ex = ExplicationLiaison.Derniere;
+            Verifier(LiaisonsHydrogene.NombreLiaisons >= 1 && RetourSensoriel.Dernier == RetourSensoriel.Evenement.LiaisonHydrogene &&
+                     ex.HasValue && ex.Value.type == "hydrogene" && ex.Value.corps.Contains("entre deux molécules") &&
+                     Cov(o1).liaisonsActives == 2 && Cov(o2).liaisonsActives == 2,
+                $"liaison hydrogène formée ({LiaisonsHydrogene.NombreLiaisons}), son {RetourSensoriel.Dernier}, explication « {ex?.titre} », liaisons covalentes intactes");
+            Apercu("hydrogene_H2O", (h1.transform.position + o2.transform.position) / 2f, 1.3f);
+            if (ExplicationLiaison.Racine != null) Apercu("explication_hydrogene", ExplicationLiaison.Racine.position, 0f);
+            Tenir(o2, o2.transform.position + (o2.transform.position - o1.transform.position).normalized * 1.5f);
+            yield return 0.5f;
+            Verifier(LiaisonsHydrogene.NombreLiaisons == 0 && Cov(o2).liaisonsActives == 2, "elle se rompt quand on éloigne la molécule, qui reste entière");
+            vr.tenuSimule = false;
+            Lacher(o2);
+        }
+        menu.OnQuitterClicked(); yield return 0.5f;
+        Verifier(LiaisonsHydrogene.NombreLiaisons == 0 && am.GetActiveAtomCount() == 0 && ExplicationLiaison.Racine == null, "atomes, liaisons et explication effacés en quittant");
+
+        // ================= 5. Objets du labo attrapables
+        log.AppendLine("\n-- 5. Objets du labo attrapables");
+        var objets = ObjetsAttrapables.Objets.Where(o => o != null).ToList();
+        Verifier(objets.Count >= 100 && objets.All(o => o.useGravity && !o.isKinematic && o.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRGrabInteractable>() != null),
+            $"{objets.Count} objets attrapables avec gravité ({string.Join(", ", objets.Select(o => System.Text.RegularExpressions.Regex.Replace(o.name, "_[0-9]+$", "")).Distinct())})");
+        var departs = objets.ToDictionary(o => o, o => o.position);
+        foreach (var o in objets) o.WakeUp();   // pire cas : tout est réveillé en même temps
+        yield return 4f;
+        var bouges = objets.Where(o => Vector3.Distance(o.position, departs[o]) > 0.03f).ToList();
+        Verifier(bouges.Count == 0, $"au repos, rien ne tombe ni ne glisse ({bouges.Count} objets déplacés de plus de 3 cm : " +
+            $"{string.Join(", ", bouges.Take(10).Select(o => $"{o.name} {o.position - departs[o]}"))})");
+
+        var chaise = objets.FirstOrDefault(o => o.name.StartsWith("Chaise_"));
+        var fiole = objets.FirstOrDefault(o => o.name.StartsWith("Fiole_"));
+        if (chaise != null && fiole != null)
+        {
+            float solChaise = chaise.position.y, tableFiole = fiole.position.y;
+            chaise.transform.position += Vector3.up * 0.6f; chaise.velocity = Vector3.zero; chaise.WakeUp();
+            fiole.transform.position += Vector3.up * 0.4f; fiole.velocity = Vector3.zero; fiole.WakeUp();
+            Physics.SyncTransforms();
+            yield return 3f;
+            Verifier(Mathf.Abs(chaise.position.y - solChaise) < 0.06f && chaise.velocity.magnitude < 0.05f,
+                $"chaise lâchée de 60 cm : retombe au sol (écart {chaise.position.y - solChaise:+0.00;-0.00} m)");
+            Verifier(Mathf.Abs(fiole.position.y - tableFiole) < 0.06f,
+                $"fiole lâchée de 40 cm : retombe sur la table sans la traverser (écart {fiole.position.y - tableFiole:+0.00;-0.00} m)");
+            Apercu("objets_apres_chute", chaise.position + Vector3.up * 0.3f, 2f);
+        }
+        else Verifier(false, "une chaise et une fiole trouvées");
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    static ElementChimique E(string s) => ElementsChimiques.Trouver(s);
+
+    static void VerifierMolecule(string[] symboles, string formule, string nom)
+    {
+        var (f, n) = FormuleChimique.Molecule(symboles.Select(E));
+        Verifier(f == formule && n == nom, $"{string.Join("+", symboles)} -> {f} ({n})");
+    }
+
+    static void VerifierIonique((string s, int q)[] ions, string formule, string nom, int charge)
+    {
+        var r = FormuleChimique.Ionique(ions.Select(i => (E(i.s), i.q)));
+        Verifier(r.formule == formule && r.nom == nom && r.charge == charge, $"{string.Join(" + ", ions.Select(i => i.s + i.q.ToString("+0;-0")))} -> {r.formule} ({r.nom}), charge {r.charge}");
+    }
+
+    static List<string> Clignotent(List<AtomClickable> cases) =>
+        cases.Where(c => ElementHighlighter.Instance.IsBlinking(c)).Select(c => ElementsChimiques.Trouver(c.elementName)?.Symbole ?? c.elementName).ToList();
+
+    static void Cliquer(List<AtomClickable> cases, string nom) => cases.First(c => c.elementName == nom).SelectElementFromTable();
+
+    static string Plat(string riche) => System.Text.RegularExpressions.Regex.Replace(riche, "<[^>]+>", "").Replace("\n", " / ");
+
+    static AtomController Cov(GameObject g) => g.GetComponent<AtomController>();
+
+    static float EcartMin(List<GameObject> atomes)
+    {
+        float m = float.MaxValue;
+        for (int i = 0; i < atomes.Count; i++)
+            for (int j = i + 1; j < atomes.Count; j++)
+                m = Mathf.Min(m, Vector3.Distance(atomes[i].transform.position, atomes[j].transform.position));
+        return m;
+    }
+    static IonAtomController Ion(GameObject g) => g.GetComponent<IonAtomController>();
+
+    static Vector3 Pres(GameObject cible, GameObject depuis, float distance)
+    {
+        Vector3 dir = depuis.transform.position - cible.transform.position;
+        if (dir.sqrMagnitude < 1e-6f) dir = Vector3.right;
+        return cible.transform.position + dir.normalized * distance;
+    }
+
+    static void Tenir(GameObject g, Vector3 position)
+    {
+        g.GetComponent<Rigidbody>().isKinematic = true;
+        g.transform.position = position;
+        Physics.SyncTransforms();
+    }
+
+    static void Lacher(GameObject g)
+    {
+        var vr = g.GetComponent<AtomeVR>();
+        typeof(AtomeVR).GetMethod("AuLacher", BindingFlags.NonPublic | BindingFlags.Instance)?.Invoke(vr, new object[] { null });
+    }
+
+    /// <summary>Rendu vu depuis la position du joueur (yeux à 1,6 m), dans la direction de la cible.</summary>
+    static void Apercu(string nom, Vector3 cible, float recul)
+    {
+        Directory.CreateDirectory(DossierApercus);
+        var cam = Camera.main;
+        Vector3 joueur = cam != null ? cam.transform.position : Vector3.zero;
+        Vector3 dir = cible - new Vector3(joueur.x, cible.y, joueur.z);
+        if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
+        // recul 0 : vue depuis les yeux du joueur ; sinon, caméra rapprochée sur la ligne joueur -> cible
+        Vector3 pos = recul > 0f ? cible - dir.normalized * recul : joueur;
+        if (recul > 0f) pos.y = cible.y + 0.1f;
+
+        // Éclairage d'appoint pour l'aperçu (en mode batch, l'éclairage ambiant de la scène n'est pas calculé)
+        var ambiance = (RenderSettings.ambientMode, RenderSettings.ambientLight);
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.75f, 0.75f, 0.75f);
+
+        var go = new GameObject("__Apercu");
+        var c = go.AddComponent<Camera>();
+        c.fieldOfView = recul > 0f ? 60f : 75f; c.nearClipPlane = 0.02f;
+        c.stereoTargetEye = StereoTargetEyeMask.None;
+        var rt = new RenderTexture(1280, 720, 24);
+        c.targetTexture = rt;
+        go.transform.position = pos;
+        go.transform.LookAt(cible);
+        c.Render();
+        RenderTexture.active = rt;
+        var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply();
+        File.WriteAllBytes($"{DossierApercus}/{nom}.png", tex.EncodeToPNG());
+        RenderTexture.active = null; c.targetTexture = null;
+        Object.DestroyImmediate(tex); Object.DestroyImmediate(rt); Object.DestroyImmediate(go);
+        (RenderSettings.ambientMode, RenderSettings.ambientLight) = ambiance;
+    }
+}

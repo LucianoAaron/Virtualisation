@@ -22,11 +22,24 @@ public class AtomeVR : MonoBehaviour
     XRGrabInteractable prise;
     Rigidbody corps;
 
+    /// <summary>Rayon visuel de l'atome (m), une fois préparé : sert à placer les étiquettes au-dessus.</summary>
+    public float RayonVisuel { get; private set; } = 0.12f;
+
+    /// <summary>Pour les tests sans casque : fait comme si une main tenait l'atome.</summary>
+    [System.NonSerialized] public bool tenuSimule;
+    /// <summary>Vrai quand une main (manette) tient l'atome.</summary>
+    public bool EstTenu => tenuSimule || (prise != null && prise.isSelected);
+    /// <summary>Orientation de la main qui tient l'atome (identité sinon) : sert à faire tourner la molécule avec la main.</summary>
+    public Quaternion RotationMain =>
+        prise != null && prise.isSelected ? prise.firstInteractorSelecting.GetAttachTransform(prise).rotation : Quaternion.identity;
+
     public static AtomeVR Preparer(GameObject atome, MenuManager.EAppMode mode, MenuManager.EBondType typeLiaison)
     {
         AtomeVR vr = atome.GetComponent<AtomeVR>();
         if (vr == null) vr = atome.AddComponent<AtomeVR>();
         float rayonVisuel = vr.NormaliserVisuel();
+        vr.RayonVisuel = rayonVisuel;
+        vr.PreparerEtiquette();
         vr.ConfigurerPrise(rayonVisuel);
         if (mode == MenuManager.EAppMode.Bonding_AtomSelection)
             vr.ConfigurerChimie(typeLiaison);
@@ -58,6 +71,28 @@ public class AtomeVR : MonoBehaviour
             diametre = cible;
         }
         return diametre / 2f;
+    }
+
+    /// <summary>
+    /// Met l'étiquette de nom sur un pivot centré sur le texte, qui se tourne vers le joueur.
+    /// Le pivot s'appelle "NameText" quand le prefab n'en a pas : les systèmes de liaison le masquent alors
+    /// pendant qu'une étiquette de molécule est affichée (avant, seuls quelques prefabs avaient cet objet).
+    /// </summary>
+    void PreparerEtiquette()
+    {
+        var texte = GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => Contient(r.name, "nom_atome"));
+        if (texte == null || texte.GetComponentInParent<EtiquetteFaceJoueur>() != null) return;
+
+        bool dansNameText = false;
+        for (var t = texte.transform.parent; t != null && t != transform; t = t.parent)
+            if (t.name == "NameText") dansNameText = true;
+
+        var pivot = new GameObject(dansNameText ? "PivotNom" : "NameText").transform;
+        pivot.SetParent(texte.transform.parent, false);
+        pivot.position = texte.bounds.center;
+        pivot.rotation = Quaternion.identity;   // orientation d'origine du texte (lisible depuis +Z)
+        texte.transform.SetParent(pivot, true);
+        pivot.gameObject.AddComponent<EtiquetteFaceJoueur>();
     }
 
     static bool EstEtiquette(string nom) => Contient(nom, "nom_atome", "nametext", "label");
@@ -134,44 +169,48 @@ public class AtomeVR : MonoBehaviour
     void ConfigurerChimie(MenuManager.EBondType type)
     {
         var clic = GetComponent<AtomClickable>();
-        var atome = GetComponent<Atom>();
         string nomElement = clic != null ? clic.elementName : name;
+        // Toutes les données chimiques viennent de la fiche unique des éléments
+        // (les prefabs ont des valeurs fausses : symbole du niobium "Ni", valence du fer 3…)
+        ElementChimique element = ElementsChimiques.Trouver(nomElement);
+        if (element == null)
+        {
+            Debug.LogWarning($"[AtomeVR] '{nomElement}' est absent de la fiche des éléments : pas de chimie pour cet atome.");
+            return;
+        }
 
         switch (type)
         {
             case MenuManager.EBondType.Covalent:
+            case MenuManager.EBondType.Hydrogen:   // on construit d'abord les molécules (covalentes), puis on les approche
                 Retirer<IonAtomController>();
                 if (GetComponent<AtomController>() == null)
                 {
                     var c = gameObject.AddComponent<AtomController>();
-                    c.valence = atome != null && atome.maxBonds > 0 ? atome.maxBonds : 1;
+                    c.valence = Mathf.Max(1, element.ValenceCovalente);
                 }
                 break;
 
             case MenuManager.EBondType.Ionic:
                 Retirer<AtomController>();
-                var ion = GetComponent<IonAtomController>();
-                if (ion == null)
+                if (GetComponent<IonAtomController>() == null)
                 {
-                    if (!DonneesIoniques.TryGetValue(nomElement, out var d))
+                    if (!element.Ionique)
                     {
-                        Debug.LogWarning($"[AtomeVR] Pas de données ioniques pour '{nomElement}' : il ne participera pas aux liaisons ioniques.");
+                        Debug.LogWarning($"[AtomeVR] {element.Nom} ne forme pas d'ion dans le jeu : il ne participera pas aux liaisons ioniques.");
                         break;
                     }
-                    ion = gameObject.AddComponent<IonAtomController>();
+                    var ion = gameObject.AddComponent<IonAtomController>();
                     ion.elementName = nomElement;
-                    ion.elementSymbol = d.symbole;
-                    ion.electronegativity = d.electronegativite;
-                    ion.electronsValence = d.valence;
-                    ion.chargesStables = d.charges;
-                    ion.rayonAtomique = d.rayonAtomique;
-                    ion.rayonIonique = d.rayonIonique;
+                    ion.elementSymbol = element.Symbole;
+                    ion.electronegativity = element.Electronegativite;
+                    ion.electronsValence = element.ElectronsValence > 0 ? element.ElectronsValence : 2;
+                    ion.chargesStables = element.Charges;
+                    ion.rayonAtomique = element.RayonAtomique;
+                    ion.rayonIonique = element.RayonIonique;
                 }
                 break;
 
-            case MenuManager.EBondType.Hydrogen:
-                Debug.LogWarning("[AtomeVR] Les liaisons hydrogène n'ont pas encore de système dans la scène.");
-                break;
         }
     }
 
@@ -182,34 +221,4 @@ public class AtomeVR : MonoBehaviour
         comp.enabled = false;   // Destroy n'agit qu'en fin d'image : on le neutralise tout de suite
         Destroy(comp);
     }
-
-    // Électronégativité de Pauling, électrons de valence, charges stables, rayons atomique/ionique (pm).
-    // Seul le rapport des rayons compte (changement de taille à l'ionisation).
-    struct Ionique
-    {
-        public string symbole; public float electronegativite; public int valence; public int[] charges;
-        public float rayonAtomique, rayonIonique;
-        public Ionique(string s, float e, int v, int[] c, float ra, float ri)
-        { symbole = s; electronegativite = e; valence = v; charges = c; rayonAtomique = ra; rayonIonique = ri; }
-    }
-
-    static readonly Dictionary<string, Ionique> DonneesIoniques = new Dictionary<string, Ionique>
-    {
-        { "Lithium",   new Ionique("Li", 0.98f, 1, new[] { 1 },  152, 76) },
-        { "Sodium",    new Ionique("Na", 0.93f, 1, new[] { 1 },  186, 102) },
-        { "Potassium", new Ionique("K",  0.82f, 1, new[] { 1 },  227, 138) },
-        { "Magnesium", new Ionique("Mg", 1.31f, 2, new[] { 2 },  160, 72) },
-        { "Calcium",   new Ionique("Ca", 1.00f, 2, new[] { 2 },  197, 100) },
-        { "Aluminium", new Ionique("Al", 1.61f, 3, new[] { 3 },  143, 54) },
-        { "Zinc",      new Ionique("Zn", 1.65f, 2, new[] { 2 },  134, 74) },
-        { "Fer",       new Ionique("Fe", 1.83f, 2, new[] { 2, 3 }, 126, 78) },
-        { "Cuivre",    new Ionique("Cu", 1.90f, 1, new[] { 2, 1 }, 128, 73) },
-        { "Plomb",     new Ionique("Pb", 2.33f, 4, new[] { 2 },  175, 119) },
-        { "Fluor",     new Ionique("F",  3.98f, 7, new[] { -1 }, 64, 133) },
-        { "Chlore",    new Ionique("Cl", 3.16f, 7, new[] { -1 }, 99, 181) },
-        { "Brome",     new Ionique("Br", 2.96f, 7, new[] { -1 }, 114, 196) },
-        { "Iode",      new Ionique("I",  2.66f, 7, new[] { -1 }, 133, 220) },
-        { "Oxygen",    new Ionique("O",  3.44f, 6, new[] { -2 }, 66, 140) },
-        { "Soufre",    new Ionique("S",  2.58f, 6, new[] { -2 }, 104, 184) },
-    };
 }

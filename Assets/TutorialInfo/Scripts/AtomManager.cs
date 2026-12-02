@@ -32,22 +32,32 @@ public class AtomManager : MonoBehaviour
     private Dictionary<AtomClickable, BondSelectionUI.BondType> atomBondTypes = new Dictionary<AtomClickable, BondSelectionUI.BondType>();
 
     // SUPPRIME [System.Obsolete] ici aussi
+    /// <summary>Prefab de l'atome d'un élément (null s'il n'existe pas).</summary>
+    public GameObject PrefabDe(ElementChimique e)
+    {
+        if (e == null) return null;
+        int i = System.Array.FindIndex(elementNames, n => ElementsChimiques.Trouver(n) == e);
+        return i >= 0 && i < atomPrefabs.Length ? atomPrefabs[i] : null;
+    }
+
     public void ShowAtomByName(string name)
     {
+
         // NOUVEAU : Si on est en mode visualisation, on nettoie la scène avant d'afficher un nouvel atome.
         if (MenuManager.Instance != null && MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.AtomVisualization)
         {
             ClearAllActiveAtoms();
         }
 
-        // Chercher l'index correspondant
-        for (int i = 0; i < elementNames.Length; i++)
+        // Chercher l'index correspondant : nom exact d'abord, puis le même élément sous un autre nom
+        // (la case "Neodym" et la liste "Neodyme" désignent le même élément : la case ne faisait rien apparaître)
+        int index = System.Array.IndexOf(elementNames, name);
+        if (index < 0)
+            index = System.Array.FindIndex(elementNames, n => ElementsChimiques.MemeElement(n, name));
+        if (index >= 0 && index < atomPrefabs.Length && atomPrefabs[index] != null)
         {
-            if (elementNames[i] == name)
-            {
-                ShowAtom(i, name);
-                return;
-            }
+            ShowAtom(index, name);
+            return;
         }
 
         Debug.LogWarning("Élément non trouvé : " + name);
@@ -56,9 +66,9 @@ public class AtomManager : MonoBehaviour
     private void ShowAtom(int index, string elementName)
     {
         // Vérifier si on a atteint la limite
-        if (activeAtoms.Count >= maxActiveAtoms)
+        if (activeAtoms.Count >= LimiteAtomes)
         {
-            Debug.Log($"Limite atteinte ({maxActiveAtoms} éléments). Suppression du premier élément.");
+            Debug.Log($"Limite atteinte ({LimiteAtomes} éléments). Suppression du premier élément.");
             RemoveOldestAtom();
         }
 
@@ -98,6 +108,10 @@ public class AtomManager : MonoBehaviour
             RegisterAtom(atomScript);
         }
 
+        // Mode visualisation : fiche d'identité de l'élément à côté de l'atome
+        if (menu != null && menu.GetCurrentMode() == MenuManager.EAppMode.AtomVisualization)
+            FicheElement.Afficher(ElementsChimiques.Trouver(elementName), newAtom.transform);
+
         Debug.Log($"Élément '{elementName}' ajouté. Total d'éléments actifs : {activeAtoms.Count}");
     }
 
@@ -110,10 +124,23 @@ public class AtomManager : MonoBehaviour
                            MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection;
         if (!modeLiaison) return basePosition;
 
+        // Mode liaison hydrogène : deux molécules à construire, 8 atomes sur deux rangées de quatre
+        // (la 2e rangée plus près du joueur), au même écart que d'habitude : aucune liaison spontanée
+        if (LiaisonsHydrogene.ModeActif)
+        {
+            int[] colonnes = { 1, 2, 0, 3 };   // le centre d'abord
+            int colonne = colonnes[emplacement % 4], rangee = (emplacement / 4) % 2;
+            return basePosition + SpawnPoint.right * ((colonne - 1.5f) * ecartEmplacementsLiaison)
+                                + SpawnPoint.forward * (rangee * ecartEmplacementsLiaison);
+        }
+
         float cote = emplacement % 2 == 0 ? -1f : 1f;
         float distance = ecartEmplacementsLiaison * (0.5f + emplacement / 2);
         return basePosition + SpawnPoint.right * (cote * distance);
     }
+
+    /// <summary>Nombre d'atomes à la fois : 8 en mode liaison hydrogène (deux molécules d'eau), sinon maxActiveAtoms.</summary>
+    int LimiteAtomes => LiaisonsHydrogene.ModeActif ? Mathf.Max(8, maxActiveAtoms) : maxActiveAtoms;
 
     private int PremierEmplacementLibre()
     {
@@ -179,6 +206,9 @@ public class AtomManager : MonoBehaviour
         
         activeAtoms.Clear();
         emplacements.Clear();
+        FicheElement.Masquer();
+        LiaisonsHydrogene.ToutEffacer();
+        ExplicationLiaison.Masquer();
     }
 
     // Méthodes utilitaires pour obtenir des informations sur les éléments actifs
@@ -194,7 +224,7 @@ public class AtomManager : MonoBehaviour
 
     public bool HasMaxAtoms()
     {
-        return activeAtoms.Count >= maxActiveAtoms;
+        return activeAtoms.Count >= LimiteAtomes;
     }
 
     // Méthode pour supprimer un élément spécifique

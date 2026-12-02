@@ -14,7 +14,7 @@ public class NouveauLaboMateriaux : AssetPostprocessor
 {
     const string Textures = NouveauLaboImport.Dossier + "/Textures/";
 
-    public override uint GetVersion() => 2;
+    public override uint GetVersion() => 3;
     public override int GetPostprocessOrder() => 100;   // après le préprocesseur FBX d'URP, qui crée le matériau
 
     // Le modèle importe ses matériaux "via MaterialDescription" : c'est le seul moment où on peut les modifier
@@ -28,8 +28,12 @@ public class NouveauLaboMateriaux : AssetPostprocessor
             case "Mat1_binocularMicroscope": TexteurTeinte(m, "Image_0_010", 0.559f); break;
             case "MI_Beams": TexteurTeinte(m, "Image_57", 0.535f); break;
 
-            // Blender : texture Briques dont les deux couleurs sont quasi identiques (bois sombre)
-            case "MI_Doors": m.SetColor("_BaseColor", new Color(0.155f, 0.066f, 0.048f).gamma); break;
+            // Portes peintes en blanc cassé dans leur chambranle foncé (choix de design ; dans Blender, une texture
+            // Briques procédurale brune que le FBX ne transmet pas). Le relief des panneaux vient de la normal map.
+            case "MI_Doors":
+                m.SetColor("_BaseColor", new Color(0.93f, 0.92f, 0.89f));
+                m.SetFloat("_Smoothness", 0.35f);
+                break;
 
             // Blender : Émission(image), transparent là où l'image l'est -> Unlit + découpe alpha
             case "Material_3":
