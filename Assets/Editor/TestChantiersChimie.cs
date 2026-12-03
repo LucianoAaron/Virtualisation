@@ -215,8 +215,46 @@ public static class TestChantiersChimie
             }
             Apercu($"visualisation_{FicheElement.Affiche.Symbole}", atome.transform.position + (fiche.position - atome.transform.position) * 0.5f, 0f);
         }
+        // ---- Case encadrée, partenaires qui clignotent, atome qui revient à sa place
+        log.AppendLine("\n-- 2 bis. Visualisation : case encadrée, partenaires, retour de l'atome");
+        Cliquer(cases, "Oxygen"); yield return 0.3f;
+        {
+            var caseO = cases.First(c => c.elementName == "Oxygen");
+            var cadreSel = FicheElement.Cadre;
+            float dCadre = cadreSel != null ? Vector3.Distance(cadreSel.GetChild(0).position, caseO.GetComponent<Renderer>().bounds.center) : 99f;
+            Verifier(cadreSel != null && dCadre < 0.2f, $"case de l'oxygène encadrée en jaune (cadre à {dCadre:0.00} m de la case)");
+            var hl = ElementHighlighter.Instance;
+            string Couleur(string sym)
+            {
+                var c = cases.First(x => ElementsChimiques.Trouver(x.elementName)?.Symbole == sym);
+                var col = FicheElement.CouleurPartenaire(c);
+                return col == null ? "-" : col.Value == FicheElement.CouleurCovalente ? "vert" : col.Value == FicheElement.CouleurIonique ? "orange" : "autre";
+            }
+            var attendu = new[] { ("H", "vert"), ("C", "vert"), ("N", "vert"), ("Cl", "vert"), ("Na", "orange"), ("Mg", "orange"), ("Fe", "orange"), ("Ne", "-"), ("He", "-"), ("O", "-") };
+            Verifier(attendu.All(x => Couleur(x.Item1) == x.Item2) && FicheElement.TexteFiche.Contains("Se lie avec"),
+                $"partenaires de O : {string.Join(", ", attendu.Select(x => $"{x.Item1}={Couleur(x.Item1)}"))} ; {FicheElement.NombrePartenairesAffiches} cadres de partenaires ; fiche « Se lie avec » présente");
+            Apercu("visualisation_partenaires_O", caseO.GetComponent<Renderer>().bounds.center, 0f);
+            Apercu("visualisation_partenaires_O_proche_1", caseO.GetComponent<Renderer>().bounds.center + Vector3.left * 0.8f, 2.2f);
+            yield return 0.5f;
+            Apercu("visualisation_partenaires_O_proche_2", caseO.GetComponent<Renderer>().bounds.center + Vector3.left * 0.8f, 2.2f);
+
+            Cliquer(cases, "Neon"); yield return 0.3f;
+            Verifier(FicheElement.NombrePartenairesAffiches == 0 && FicheElement.Cadre != null && FicheElement.TexteFiche.Contains("couche externe est déjà complète"),
+                $"néon : aucun partenaire encadré ({FicheElement.NombrePartenairesAffiches}), message « couche externe déjà complète »");
+
+            Cliquer(cases, "Oxygen"); yield return 0.3f;
+            var at = am.GetActiveAtoms().Last();
+            Vector3 origine = at.transform.position;
+            Tenir(at, origine + Vector3.right * 0.3f); Lacher(at); yield return 1f;
+            float resteProche = Vector3.Distance(at.transform.position, origine);
+            Tenir(at, origine + Vector3.left * 1.5f + Vector3.up * 0.4f); Lacher(at); yield return 1.2f;
+            float apresLoin = Vector3.Distance(at.transform.position, origine);
+            Verifier(resteProche > 0.25f && apresLoin < 0.02f,
+                $"lâché à 30 cm : l'atome reste ({resteProche:0.00} m) ; lâché à 1,6 m : il revient à sa place ({apresLoin:0.00} m)");
+        }
+
         menu.OnQuitterClicked(); yield return 0.3f;
-        Verifier(FicheElement.Racine == null, "la fiche disparaît en quittant");
+        Verifier(FicheElement.Racine == null && FicheElement.Cadre == null && FicheElement.NombrePartenairesAffiches == 0, "la fiche, le cadre et les cadres des partenaires disparaissent en quittant");
 
         // ================= 3. Liaisons : étiquettes, sons, vibrations
         log.AppendLine("\n-- 3a. Covalente H + O + H par les cases du tableau");

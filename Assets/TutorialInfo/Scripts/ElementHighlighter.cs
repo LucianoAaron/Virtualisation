@@ -12,6 +12,18 @@ public class ElementHighlighter : MonoBehaviour
     
     private Dictionary<AtomClickable, Coroutine> blinkingElements = new Dictionary<AtomClickable, Coroutine>();
     private Dictionary<AtomClickable, Color> originalColors = new Dictionary<AtomClickable, Color>();
+    private Dictionary<AtomClickable, Color> couleurs = new Dictionary<AtomClickable, Color>();
+
+    /// <summary>Fait clignoter la case dans une couleur choisie (vert : covalente, orange : ionique…).</summary>
+    public void StartBlinking(AtomClickable element, Color couleur)
+    {
+        StartBlinking(element);
+        if (blinkingElements.ContainsKey(element)) couleurs[element] = couleur;
+    }
+
+    /// <summary>Couleur de clignotement de la case (null si elle ne clignote pas).</summary>
+    public Color? CouleurDe(AtomClickable element) =>
+        !blinkingElements.ContainsKey(element) ? (Color?)null : couleurs.TryGetValue(element, out var c) ? c : highlightColor;
 
     void Awake()
     {
@@ -20,7 +32,6 @@ public class ElementHighlighter : MonoBehaviour
 
     public void StartBlinking(AtomClickable element)
     {
-        Debug.Log($"StartBlinking appelé pour : {element.elementName}");
         
         // Si l'élément clignote déjà, on arrête d'abord
         if (blinkingElements.ContainsKey(element))
@@ -31,7 +42,6 @@ public class ElementHighlighter : MonoBehaviour
         // Sauvegarde la couleur originale
         if (element.elementRenderer != null)
         {
-            Debug.Log($"Renderer trouvé pour {element.elementName}");
             originalColors[element] = element.elementRenderer.material.color;
         }
         else
@@ -52,6 +62,7 @@ public class ElementHighlighter : MonoBehaviour
             // Arrête la coroutine
             StopCoroutine(blinkingElements[element]);
             blinkingElements.Remove(element);
+            couleurs.Remove(element);
             
             // Remet la couleur originale
             if (originalColors.ContainsKey(element) && element.elementRenderer != null)
@@ -85,7 +96,7 @@ public class ElementHighlighter : MonoBehaviour
         while (true)
         {
             // Change vers la couleur de surbrillance
-            element.elementRenderer.material.color = highlightColor;
+            element.elementRenderer.material.color = couleurs.TryGetValue(element, out var c) ? c : highlightColor;
             yield return new WaitForSeconds(0.5f / blinkSpeed);
             
             // Retourne à la couleur originale

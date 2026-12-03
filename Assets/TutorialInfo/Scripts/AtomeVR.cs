@@ -149,6 +149,44 @@ public class AtomeVR : MonoBehaviour
             corps.velocity = Vector3.zero;
             corps.angularVelocity = Vector3.zero;
         }
+        if (!fige) TesterRetour();
+    }
+
+    // ---------- Retour à sa place ----------
+
+    /// <summary>Endroit où l'atome est apparu (posé par AtomManager).</summary>
+    [System.NonSerialized] public Vector3? Origine;
+
+    const float DistanceRetourVisualisation = 0.6f;   // m : en visualisation, au-delà l'atome revient se montrer
+    const float DistancePerdu = 5f;                    // m : dans tous les modes, un atome lancé trop loin revient
+    const float DureeRetour = 0.6f;
+
+    /// <summary>Vrai pendant que l'atome revient à sa place (pour les tests).</summary>
+    public bool EnRetour { get; private set; }
+
+    void TesterRetour()
+    {
+        if (!Origine.HasValue) return;
+        float d = Vector3.Distance(transform.position, Origine.Value);
+        bool visualisation = MenuManager.Instance != null && MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.AtomVisualization;
+        bool perdu = d > DistancePerdu || transform.position.y < 0.05f;   // trop loin, ou passé sous le sol
+        if ((visualisation && d > DistanceRetourVisualisation) || perdu)
+            StartCoroutine(Revenir());
+    }
+
+    System.Collections.IEnumerator Revenir()
+    {
+        EnRetour = true;
+        Vector3 depart = transform.position;
+        for (float t = 0f; t < DureeRetour; t += Time.deltaTime)
+        {
+            if (EstTenu) { EnRetour = false; yield break; }   // repris en main : on le laisse
+            transform.position = Vector3.Lerp(depart, Origine.Value, Mathf.SmoothStep(0f, 1f, t / DureeRetour));
+            if (corps != null && !corps.isKinematic) { corps.velocity = Vector3.zero; corps.angularVelocity = Vector3.zero; }
+            yield return null;
+        }
+        transform.position = Origine.Value;
+        EnRetour = false;
     }
 
     // Un atome lié reste figé (comme le fait CovalentBondSystem) ; une liaison rompue pendant la prise le libère

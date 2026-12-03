@@ -85,10 +85,11 @@ public class AtomManager : MonoBehaviour
         // (Remplace l'ancienne correction de pivot, qui se basait sur le premier renderer :
         //  un sprite vide au pivot dans la plupart des prefabs, donc aucune correction.)
         var menu = MenuManager.Instance;
-        AtomeVR.Preparer(newAtom,
+        var vr = AtomeVR.Preparer(newAtom,
             menu != null ? menu.GetCurrentMode() : MenuManager.EAppMode.None,
             menu != null ? menu.GetCurrentBondType() : MenuManager.EBondType.Covalent);
         newAtom.transform.position = spawnPosition;
+        vr.Origine = spawnPosition;   // l'atome y revient s'il est lâché loin (voir AtomeVR)
 
         Debug.Log($"Position finale de {elementName}: {newAtom.transform.position} (emplacement {emplacement})");
 
