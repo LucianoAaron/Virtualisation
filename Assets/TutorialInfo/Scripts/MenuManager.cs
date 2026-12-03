@@ -23,8 +23,6 @@ public class MenuManager : MonoBehaviour
     [Tooltip("Assignez ici le AtomManager de votre scène.")]
     public AtomManager atomManager;
 
-    [Tooltip("Assignez ici le BondManager de votre scène.")]
-    public BondManager bondManager;
 
     [Tooltip("Assignez ici le CovalentBondSystem de votre scène.")]
     public CovalentBondSystem covalentBondSystem;
@@ -102,7 +100,6 @@ public class MenuManager : MonoBehaviour
     {
         // Récupère automatiquement les gestionnaires non assignés dans l'inspecteur
         if (atomManager == null) atomManager = FindObjectOfType<AtomManager>();
-        if (bondManager == null) bondManager = FindObjectOfType<BondManager>();
         if (covalentBondSystem == null) covalentBondSystem = FindObjectOfType<CovalentBondSystem>();
         if (ionBondSystem == null) ionBondSystem = FindObjectOfType<IonBondSystem>();
 

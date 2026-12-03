@@ -86,19 +86,6 @@ public class AtomClickable : MonoBehaviour
             Debug.LogWarning("AtomManager non trouvé dans la scène.");
         }
 
-        // --- Logique originale pour le système de combinaison ---
-        // On n'active cette logique que si on n'est pas dans un mode géré par le MenuManager
-        if (MenuManager.Instance != null && MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.None)
-        {
-            if (ElementAssociationManager.Instance != null)
-            {
-                ElementAssociationManager.Instance.OnElementSelected(elementName, this);
-            }
-            else
-            {
-                Debug.LogWarning("ElementAssociationManager non trouvé dans la scène.");
-            }
-        }
     }
     
     // NOUVELLE MÉTHODE : appelée quand on clique sur une molécule qui vient d'apparaître
@@ -119,12 +106,6 @@ public class AtomClickable : MonoBehaviour
             MenuManager.Instance.OnAtomInSceneClicked(this);
         }
         
-        // ANCIEN SYSTÈME DÉSACTIVÉ
-        // Conserver la logique existante pour l'association
-        // if (ElementAssociationManager.Instance != null)
-        // {
-        //     ElementAssociationManager.Instance.OnAtomSelectedForInteraction(elementName, this);
-        // }
     }
     
     public void StartHighlight()
