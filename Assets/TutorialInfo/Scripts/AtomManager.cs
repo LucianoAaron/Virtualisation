@@ -124,23 +124,20 @@ public class AtomManager : MonoBehaviour
                            MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection;
         if (!modeLiaison) return basePosition;
 
-        // Mode liaison hydrogène : deux molécules à construire, 8 atomes sur deux rangées de quatre
-        // (la 2e rangée plus près du joueur), au même écart que d'habitude : aucune liaison spontanée
-        if (LiaisonsHydrogene.ModeActif)
-        {
-            int[] colonnes = { 1, 2, 0, 3 };   // le centre d'abord
-            int colonne = colonnes[emplacement % 4], rangee = (emplacement / 4) % 2;
-            return basePosition + SpawnPoint.right * ((colonne - 1.5f) * ecartEmplacementsLiaison)
-                                + SpawnPoint.forward * (rangee * ecartEmplacementsLiaison);
-        }
-
-        float cote = emplacement % 2 == 0 ? -1f : 1f;
-        float distance = ecartEmplacementsLiaison * (0.5f + emplacement / 2);
-        return basePosition + SpawnPoint.right * (cote * distance);
+        // Mode liaison : jusqu'à 8 atomes (CH₄, C₂H₆, deux molécules d'eau…) sur deux rangées de quatre,
+        // la 2e rangée plus près du joueur, au même écart que d'habitude : aucune liaison spontanée
+        int[] colonnes = { 1, 2, 0, 3 };   // le centre d'abord
+        int colonne = colonnes[emplacement % 4], rangee = (emplacement / 4) % 2;
+        return basePosition + SpawnPoint.right * ((colonne - 1.5f) * ecartEmplacementsLiaison)
+                            + SpawnPoint.forward * (rangee * ecartEmplacementsLiaison);
     }
 
-    /// <summary>Nombre d'atomes à la fois : 8 en mode liaison hydrogène (deux molécules d'eau), sinon maxActiveAtoms.</summary>
-    int LimiteAtomes => LiaisonsHydrogene.ModeActif ? Mathf.Max(8, maxActiveAtoms) : maxActiveAtoms;
+    /// <summary>
+    /// Nombre d'atomes à la fois : 8 en mode liaison (avant : 4, si bien que CH₄ — 5 atomes — était impossible),
+    /// sinon maxActiveAtoms.
+    /// </summary>
+    int LimiteAtomes => MenuManager.Instance != null && MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection
+        ? Mathf.Max(8, maxActiveAtoms) : maxActiveAtoms;
 
     private int PremierEmplacementLibre()
     {

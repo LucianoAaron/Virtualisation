@@ -10,7 +10,7 @@ using UnityEngine.XR.Interaction.Toolkit;
 /// </summary>
 public static class RetourSensoriel
 {
-    public enum Evenement { LiaisonSimple, LiaisonDouble, LiaisonTriple, LiaisonIonique, MoleculeComplete, Rupture, LiaisonHydrogene }
+    public enum Evenement { LiaisonSimple, LiaisonDouble, LiaisonTriple, LiaisonIonique, MoleculeComplete, Rupture, LiaisonHydrogene, DefiReussi }
 
     const int Frequence = 44100;
     static readonly Dictionary<Evenement, AudioClip> sons = new Dictionary<Evenement, AudioClip>();
@@ -33,6 +33,7 @@ public static class RetourSensoriel
             case Evenement.LiaisonIonique: amplitude = 0.7f; duree = 0.25f; break;
             case Evenement.Rupture: amplitude = 0.3f; duree = 0.1f; break;
             case Evenement.LiaisonHydrogene: amplitude = 0.25f; duree = 0.12f; break;   // liaison faible : vibration légère
+            case Evenement.DefiReussi: amplitude = 1f; duree = 0.5f; break;
             default: amplitude = 0.4f + 0.15f * (e - Evenement.LiaisonSimple); duree = 0.15f; break;
         }
         Vibrer(amplitude, duree, atomes);
@@ -82,6 +83,7 @@ public static class RetourSensoriel
             case Evenement.LiaisonDouble: notes = new[] { (659f, 0f, 0.3f), (784f, 0.08f, 0.35f) }; break;           // mi sol
             case Evenement.LiaisonTriple: notes = new[] { (523f, 0f, 0.3f), (659f, 0.07f, 0.3f), (784f, 0.14f, 0.35f) }; break;
             case Evenement.LiaisonIonique: notes = new[] { (1175f, 0f, 0.12f), (880f, 0.05f, 0.18f), (587f, 0.12f, 0.4f) }; break;
+            case Evenement.DefiReussi: notes = new[] { (523f, 0f, 0.25f), (659f, 0.12f, 0.25f), (784f, 0.24f, 0.25f), (1047f, 0.36f, 0.5f), (784f, 0.55f, 0.2f), (1047f, 0.65f, 0.8f) }; break;
             case Evenement.LiaisonHydrogene: notes = new[] { (1319f, 0f, 0.25f), (1568f, 0.06f, 0.3f) }; break;  // aigu et léger
             case Evenement.MoleculeComplete: notes = new[] { (523f, 0f, 0.4f), (659f, 0.1f, 0.4f), (784f, 0.2f, 0.4f), (1047f, 0.3f, 0.6f) }; break;
             default: notes = new[] { (392f, 0f, 0.25f), (294f, 0.1f, 0.3f) }; break;                               // rupture

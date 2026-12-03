@@ -360,5 +360,45 @@ public static class ExplicationsChimie
         };
     }
 
+    /// <summary>Panneau du début d'un défi : objectif, consigne, indice, cases utiles.</summary>
+    public static Explication Defi(int numero, int total, string objectif, string consigne, string indice, string[] elements) => new Explication
+    {
+        type = "defi", couleur = new Color(1f, 0.78f, 0.34f),
+        grand = $"{numero}/{total}",
+        titre = $"Défi {numero}",
+        sousTitre = "mode Défis",
+        corps = string.Format(Titre, "Objectif") + objectif + "\n\n" +
+                string.Format(Titre, "Comment faire") + consigne + " Seules les cases utiles clignotent sur le tableau (" +
+                string.Join(", ", elements) + ").\n\n" +
+                string.Format(Titre, "Indice") + indice + "\n\n" +
+                "<color=#9FB0C8>Le jeu vérifie tout seul : dès que c'est réussi, tu passes au défi suivant. " +
+                "Bouton Menu : pause.</color>",
+    };
+
+    /// <summary>Fin des défis.</summary>
+    public static Explication DefisTermines(int reussis, int total) => new Explication
+    {
+        type = "defis_termines", couleur = new Color(0.49f, 0.99f, 0.54f),
+        grand = $"{reussis}/{total}",
+        titre = "Tous les défis réussis !",
+        sousTitre = "mode Défis",
+        corps = "Tu as formé des molécules (liaisons covalentes simples, doubles et triples), des composés ioniques " +
+                "et une liaison hydrogène entre deux molécules.\n\n" +
+                "Pour recommencer : Menu, puis Défis. Pour explorer librement : Menu, puis Réaliser liaison.",
+    };
+
+    /// <summary>Panneau affiché quand le bouton Menu met l'activité en pause.</summary>
+    public static Explication Pause(string activite) => new Explication
+    {
+        type = "pause", couleur = new Color(0.62f, 0.70f, 0.80f),
+        grand = "II",
+        titre = "Activité en pause",
+        sousTitre = activite,
+        corps = "Rien n'a été effacé : tes atomes et tes molécules t'attendent.\n\n" +
+                string.Format(Titre, "Reprendre") + "Appuie de nouveau sur le bouton Menu, ou choisis la même activité.\n\n" +
+                string.Format(Titre, "Changer d'activité") + "Choisis-en une autre dans le menu : les atomes actuels seront effacés.\n\n" +
+                string.Format(Titre, "Tout effacer") + "Quitter.",
+    };
+
     static string S(int n) => n > 1 ? "s" : "";
 }

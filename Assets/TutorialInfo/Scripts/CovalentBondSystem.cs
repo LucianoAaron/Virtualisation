@@ -485,6 +485,12 @@ public class CovalentBondSystem : MonoBehaviour
         rearrangements.Add((quitte, ancien, ancienne.ordreLiaison));
     }
 
+    /// <summary>Molécules formées (au moins deux atomes liés).</summary>
+    public IEnumerable<Molecule> Molecules => molecules;
+
+    /// <summary>Vrai si la molécule a au moins deux atomes et plus aucune liaison possible.</summary>
+    public static bool EstComplete(Molecule m) => m.atoms.Count(a => a != null) > 1 && LiaisonsLibres(m) == 0;
+
     static int LiaisonsLibres(Molecule molecule) =>
         molecule.atoms.Where(a => a != null).Sum(a => Mathf.Max(0, a.valence - a.liaisonsActives));
 

@@ -20,7 +20,7 @@ using UnityEngine;
 public static class TestChantiersChimie
 {
     const string Cle = "VirtualChimie.TestChantiersChimie";
-    const double DelaiMax = 420;
+    const double DelaiMax = 560;
     const string DossierApercus = "Builds/Apercus/Chimie";
 
     static readonly StringBuilder log = new StringBuilder();
@@ -276,6 +276,7 @@ public static class TestChantiersChimie
             ("Oxygen", new[] { "Hydrogen", "Hydrogen" }, 104.5f, "coudée (104,5°)"),
             ("Azote", new[] { "Hydrogen", "Hydrogen", "Hydrogen" }, 107f, "pyramidale (107°)"),
             ("Carbone", new[] { "Oxygen", "Oxygen" }, 180f, "linéaire (180°)"),
+            ("Carbone", new[] { "Hydrogen", "Hydrogen", "Hydrogen", "Hydrogen" }, 109.47f, "tétraédrique (109,5°)"),
         })
         {
             menu.OnQuitterClicked(); yield return 0.8f;
@@ -303,6 +304,36 @@ public static class TestChantiersChimie
                 $"{ElementsChimiques.Trouver(centre).Symbole} : angles {string.Join(", ", angles.Select(a2 => a2.ToString("0.0")))}° (attendu {angleAttendu}°), " +
                 $"liaisons {string.Join(", ", longueurs.Select(l => l.ToString("0.00")))} m, explication « {ex?.titre} » {(ex.HasValue && ex.Value.corps.Contains(nomForme) ? "avec la forme" : "SANS la forme")}");
             Apercu($"forme_{ElementsChimiques.Trouver(centre).Symbole}", c.transform.position, 1.2f);
+        }
+
+        // ---- Bouton Menu : pause sans rien effacer
+        log.AppendLine("\n-- 3a ter. Bouton Menu : pause, reprise, changement d'activité");
+        menu.OnQuitterClicked(); yield return 0.8f;
+        menu.OnLiaisonCovalenteClicked(); yield return 0.3f;
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        {
+            var at = am.GetActiveAtoms();
+            Tenir(at[1], Pres(at[0], at[1], 0.45f)); yield return 1.2f; Lacher(at[1]);
+            Tenir(at[2], Pres(at[0], at[2], 0.45f)); yield return 1.2f; Lacher(at[2]);
+            var mainMenu = Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == "MainMenu" && g.scene.IsValid());
+            menu.ToggleMenuVisibility(); yield return 0.5f;   // appui sur Menu
+            var ex = ExplicationLiaison.Derniere;
+            Verifier(mainMenu.activeSelf && menu.EnPause && am.GetActiveAtomCount() == 3 && Cov(at[0]).liaisonsActives == 2 &&
+                     ex.HasValue && ex.Value.type == "pause",
+                $"Menu : le menu s'ouvre, l'eau est conservée ({am.GetActiveAtomCount()} atomes, O lié {Cov(at[0]).liaisonsActives} fois), panneau « {ex?.titre} »");
+            menu.ToggleMenuVisibility(); yield return 0.5f;   // nouvel appui : reprise
+            Verifier(!mainMenu.activeSelf && menu.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection &&
+                     menu.GetCurrentBondType() == MenuManager.EBondType.Covalent && am.GetActiveAtomCount() == 3 && Clignotent(cases).Contains("O"),
+                $"nouvel appui : reprise de la liaison covalente, atomes intacts ({am.GetActiveAtomCount()}), cases qui clignotent");
+            menu.ToggleMenuVisibility(); yield return 0.3f;
+            menu.OnRealiserLiaisonClicked(); yield return 0.3f;
+            menu.OnLiaisonCovalenteClicked(); yield return 0.5f;   // même activité : reprise
+            Verifier(am.GetActiveAtomCount() == 3 && Cov(at[0]).liaisonsActives == 2, $"même activité choisie dans le menu : rien n'est effacé ({am.GetActiveAtomCount()} atomes)");
+            menu.ToggleMenuVisibility(); yield return 0.3f;
+            menu.OnVisualiserAtomeClicked(); yield return 0.5f;   // autre activité : on repart de zéro
+            Verifier(am.GetActiveAtomCount() == 0 && menu.GetCurrentMode() == MenuManager.EAppMode.AtomVisualization,
+                $"autre activité (visualisation) : la scène repart de zéro ({am.GetActiveAtomCount()} atome)");
         }
 
         log.AppendLine("\n-- 3b. Ionique Na + Cl");
@@ -454,6 +485,99 @@ public static class TestChantiersChimie
         }
         menu.OnQuitterClicked(); yield return 0.5f;
         Verifier(LiaisonsHydrogene.NombreLiaisons == 0 && am.GetActiveAtomCount() == 0 && ExplicationLiaison.Racine == null, "atomes, liaisons et explication effacés en quittant");
+
+        // ================= 6. Mode Défis
+        log.AppendLine("\n-- 6. Mode Défis");
+        menu.OnQuitterClicked(); yield return 0.5f;
+        PlayerPrefs.DeleteKey("VirtualChimie.DefisReussis");
+        {
+            var mainMenu = Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == "MainMenu" && g.scene.IsValid());
+            var boutonDefis = mainMenu.transform.Find("Défis");
+            var noms = new[] { "Visualiser atome", "Réaliser liaison", "Défis", "Quitter" };
+            var bornes = noms.Select(n => mainMenu.transform.Find(n)?.GetComponent<Collider>()?.bounds).ToList();
+            var cadre = mainMenu.transform.Find("Cadre_Menu").GetComponent<Renderer>().bounds;
+            bool ordonnes = bornes.All(b => b.HasValue) && Enumerable.Range(0, 3).All(i => bornes[i].Value.min.y > bornes[i + 1].Value.max.y);
+            bool dansCadre = bornes.All(b => b.HasValue && b.Value.min.y > cadre.min.y && b.Value.max.y < cadre.max.y);
+            Verifier(boutonDefis != null && boutonDefis.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>() != null && ordonnes && dansCadre,
+                $"bouton « Défis » ajouté au menu, 4 boutons dans l'ordre sans chevauchement et dans le cadre " +
+                $"({string.Join(", ", bornes.Select(b => b.HasValue ? b.Value.center.y.ToString("0.00") : "?"))} m ; cadre {cadre.min.y:0.00}–{cadre.max.y:0.00})");
+            if (mainMenu.activeSelf == false) mainMenu.SetActive(true);
+            Apercu("menu_defis", boutonDefis != null ? boutonDefis.position : mainMenu.transform.position, 1.6f);
+            mainMenu.SetActive(false);
+        }
+
+        menu.OnDefisClicked(); yield return 0.5f;
+        var exDefi = ExplicationLiaison.Derniere;
+        Verifier(Defis.Actif && Defis.Index == 0 && Defis.TexteBanniere.Contains("Défi 1/10") &&
+                 Clignotent(cases).SequenceEqual(new[] { "H" }) && exDefi.HasValue && exDefi.Value.type == "defi",
+            $"défi 1 lancé : bannière « {Plat(Defis.TexteBanniere)} », seules les cases {string.Join(" ", Clignotent(cases))} clignotent, consigne « {exDefi?.titre} »");
+        if (ExplicationLiaison.Racine != null) Apercu("defi_consigne", ExplicationLiaison.Racine.position, 0f);
+        Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        Tenir(a[1], Pres(a[0], a[1], 0.45f)); yield return 1.5f; Lacher(a[1]);
+        Verifier(Defis.Reussi && Defis.TexteBanniere.Contains("Bravo") && Defis.NombreReussis == 1,
+            $"H₂ formé : défi réussi, bannière « {Plat(Defis.TexteBanniere)} », {Defis.NombreReussis} réussi(s) enregistré(s)");
+        Apercu("defi_reussi", a[0].transform.position + Vector3.up * 0.3f, 2.2f);
+        yield return 8.5f;
+        Verifier(Defis.Index == 1 && !Defis.Reussi && am.GetActiveAtomCount() == 0 && Defis.TexteBanniere.Contains("Défi 2/10") &&
+                 Clignotent(cases).OrderBy(x => x).SequenceEqual(new[] { "H", "O" }),
+            $"passage automatique au défi 2 : scène vide, « {Plat(Defis.TexteBanniere)} », cases {string.Join(" ", Clignotent(cases))}");
+
+        // Une autre molécule ne valide pas le défi
+        Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        Tenir(a[1], Pres(a[0], a[1], 0.45f)); yield return 1.5f; Lacher(a[1]);
+        Verifier(!Defis.Reussi, "défi « eau » : former H₂ ne suffit pas");
+
+        // Pause pendant un défi, puis reprise par le bouton Défis
+        menu.ToggleMenuVisibility(); yield return 0.3f;
+        menu.OnDefisClicked(); yield return 0.3f;
+        Verifier(Defis.Actif && Defis.Index == 1 && am.GetActiveAtomCount() == 2 && menu.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection &&
+                 Clignotent(cases).OrderBy(x => x).SequenceEqual(new[] { "H", "O" }),
+            $"Menu puis Défis : on retrouve le défi 2 et ses atomes ({am.GetActiveAtomCount()})");
+
+        // Défi ionique : MgCl₂
+        Defis.AllerA(menu, 7); yield return 0.5f;
+        Cliquer(cases, "Magnesium"); Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore");
+        yield return 1.2f;
+        a = am.GetActiveAtomCount() == 3 ? am.GetActiveAtoms() : a;
+        if (am.GetActiveAtomCount() == 3)
+        {
+            Tenir(a[1], Pres(a[0], a[1], 0.4f)); yield return 5f; Lacher(a[1]);
+            Verifier(!Defis.Reussi, "MgCl : pas encore réussi (Mg⁺ n'est pas stable)");
+            Tenir(a[2], Pres(a[0], a[2], 0.4f)); yield return 5f; Lacher(a[2]);
+            Verifier(Defis.Reussi, $"défi 8 (MgCl₂) réussi : « {Plat(Defis.TexteBanniere)} »");
+        }
+        else Verifier(false, $"défi MgCl₂ : 3 atomes apparus ({am.GetActiveAtomCount()})");
+
+        // Dernier défi : liaison hydrogène
+        Defis.AllerA(menu, Defis.Liste.Length - 1); yield return 0.5f;
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 6)
+        {
+            foreach (var (c, x) in new[] { (a[0], a[1]), (a[0], a[2]), (a[3], a[4]), (a[3], a[5]) })
+            { Tenir(x, Pres(c, x, 0.42f)); yield return 1.2f; Lacher(x); }
+            var vr = a[3].GetComponent<AtomeVR>();
+            vr.tenuSimule = true; yield return 0.1f;
+            Tenir(a[3], a[1].transform.position + (a[1].transform.position - a[0].transform.position).normalized * 0.5f);
+            yield return 1f;
+            vr.tenuSimule = false; Lacher(a[3]);
+            Verifier(Defis.Reussi, $"défi 10 (liaison hydrogène) réussi : « {Plat(Defis.TexteBanniere)} »");
+            yield return 8.5f;
+            var fin = ExplicationLiaison.Derniere;
+            Verifier(Defis.Termine && Defis.TexteBanniere.Contains("Dernier défi réussi") && fin.HasValue && fin.Value.type == "defis_termines",
+                $"fin des défis : « {Plat(Defis.TexteBanniere)} »");
+        }
+        else Verifier(false, $"défi liaison hydrogène : 6 atomes apparus ({a.Count})");
+
+        menu.OnQuitterClicked(); yield return 0.5f;
+        Verifier(!Defis.Actif && Defis.TexteBanniere != null && !GameObject.Find("BanniereDefi"), "Quitter : fin du mode Défis, bannière masquée");
+        PlayerPrefs.DeleteKey("VirtualChimie.DefisReussis");
 
         // ================= 5. Objets du labo attrapables
         log.AppendLine("\n-- 5. Objets du labo attrapables");

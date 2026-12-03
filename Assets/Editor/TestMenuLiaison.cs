@@ -75,6 +75,27 @@ public static class TestMenuLiaison
         log.AppendLine($"  rayon manette droite actif={rayon.isActiveAndEnabled}");
         XRSimpleInteractable Bouton(string nom) => Resources.FindObjectsOfTypeAll<XRSimpleInteractable>().First(b => b.name == nom && b.gameObject.scene.IsValid());
         Etat("au démarrage");
+        {
+            // Aperçu du menu principal (4 boutons) vu de la place du joueur
+            var rig = Object.FindObjectsOfType<Transform>().First(t => t.name.StartsWith("XR Origin"));
+            var menuP = Racine("MainMenu");
+            var cible = menuP.GetComponentsInChildren<Renderer>().First(r => r.name.StartsWith("Cadre")).bounds.center;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = Color.white * 0.75f;
+            var go = new GameObject("__Cam"); var cam = go.AddComponent<Camera>();
+            cam.fieldOfView = 8f; cam.stereoTargetEye = StereoTargetEyeMask.None;
+            go.transform.position = rig.position + Vector3.up * 1.6f; go.transform.LookAt(menuP.transform.Find("Défis") != null ? menuP.transform.Find("Défis").position : cible);
+            var rt = new RenderTexture(960, 720, 24); cam.targetTexture = rt; cam.Render();
+            RenderTexture.active = rt; var tex = new Texture2D(960, 720, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 960, 720), 0, 0); tex.Apply();
+            System.IO.Directory.CreateDirectory("Builds/Apercus/Menus");
+            System.IO.File.WriteAllBytes("Builds/Apercus/Menus/menu_4_boutons.png", tex.EncodeToPNG());
+            RenderTexture.active = null; cam.targetTexture = null;
+            Object.DestroyImmediate(rt); Object.DestroyImmediate(go); Object.DestroyImmediate(tex);
+            var defis = menuP.transform.Find("Défis");
+            log.AppendLine($"  bouton Défis : {(defis != null ? "présent" : "ABSENT")}");
+            if (defis == null) echecs++;
+        }
 
         foreach (string nom in new[] { "Réaliser liaison", "Visualiser atome" })
         {
@@ -92,5 +113,65 @@ public static class TestMenuLiaison
             MenuManager.Instance.OnQuitterClicked();
             yield return 5;
         }
+
+        // ---- Défis : par le bouton, en partant du menu principal, puis après être passé par le sous-menu
+        foreach (string chemin in new[] { "menu principal", "après le sous-menu" })
+        {
+            if (!Racine("MainMenu").activeSelf) { MenuManager.Instance.ToggleMenuVisibility(); yield return 5; }
+            if (chemin == "après le sous-menu")
+            {
+                gestionnaire.SelectEnter((IXRSelectInteractor)rayon, Bouton("Réaliser liaison"));
+                yield return 3;
+                if (rayon.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)rayon, rayon.firstInteractableSelected);
+                Etat("  sous-menu ouvert");
+                MenuManager.Instance.ToggleMenuVisibility(); yield return 3;   // Menu : referme
+                Etat("  Menu (referme)");
+                MenuManager.Instance.ToggleMenuVisibility(); yield return 3;   // Menu : rouvre le menu principal
+            }
+            Etat($"avant « Défis » ({chemin})");
+            gestionnaire.SelectEnter((IXRSelectInteractor)rayon, Bouton("Défis"));
+            for (int i = 1; i <= 3; i++) { yield return 1; Etat($"  image {i} après « Défis »"); }
+            if (rayon.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)rayon, rayon.firstInteractableSelected);
+            yield return 60;
+            Etat($"  1 s après « Défis » (défi actif={Defis.Actif})");
+            if (Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf) { echecs++; log.AppendLine("  ÉCHEC : un menu reste affiché pendant le défi"); }
+            // Pause pendant le défi puis reprise par Défis
+            MenuManager.Instance.ToggleMenuVisibility(); yield return 3;
+            Etat("  pause pendant le défi");
+            gestionnaire.SelectEnter((IXRSelectInteractor)rayon, Bouton("Défis"));
+            yield return 3;
+            if (rayon.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)rayon, rayon.firstInteractableSelected);
+            yield return 30;
+            Etat("  reprise du défi");
+            if (Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf) { echecs++; log.AppendLine("  ÉCHEC : un menu reste affiché après la reprise"); }
+            MenuManager.Instance.OnQuitterClicked();
+            yield return 5;
+        }
+
+        // ---- Cas du casque : deux rayons de la même main sélectionnent deux boutons dans la même image
+        var rayonMain = Resources.FindObjectsOfTypeAll<XRRayInteractor>().FirstOrDefault(r => r.gameObject.scene.IsValid() && r.name == "Ray Interactor" && r.transform.parent.name == "Right Hand");
+        if (rayonMain != null)
+        {
+            for (var t = rayonMain.transform; t != null; t = t.parent) t.gameObject.SetActive(true);
+            yield return 5;
+            foreach (bool mainDabord in new[] { false, true })
+            {
+                if (!Racine("MainMenu").activeSelf) { MenuManager.Instance.ToggleMenuVisibility(); yield return 5; }
+                Etat($"avant double sélection ({(mainDabord ? "rayon main puis manette" : "manette puis rayon main")})");
+                if (mainDabord) gestionnaire.SelectEnter((IXRSelectInteractor)rayonMain, Bouton("Réaliser liaison"));
+                gestionnaire.SelectEnter((IXRSelectInteractor)rayon, Bouton("Défis"));
+                if (!mainDabord) gestionnaire.SelectEnter((IXRSelectInteractor)rayonMain, Bouton("Réaliser liaison"));
+                yield return 1;
+                foreach (var r in new XRRayInteractor[] { rayon, rayonMain })
+                    if (r.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)r, r.firstInteractableSelected);
+                yield return 30;
+                Etat($"  après la double sélection (défi actif={Defis.Actif})");
+                if (!Defis.Actif || Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf)
+                { echecs++; log.AppendLine("  ÉCHEC : le défi doit démarrer et aucun menu ne doit rester affiché"); }
+                MenuManager.Instance.OnQuitterClicked();
+                yield return 5;
+            }
+        }
+        else log.AppendLine("  (pas de rayon de main dans la scène : cas non testé)");
     }
 }

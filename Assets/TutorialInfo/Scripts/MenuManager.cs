@@ -1,3 +1,4 @@
+using System.Linq;
 
 using UnityEngine;
 using System.Collections.Generic;
@@ -110,9 +111,109 @@ public class MenuManager : MonoBehaviour
         {
             liaisonSubMenu.SetActive(false);
         }
+        CreerBoutonDefis();
+        BrancherBoutonsMenus();
+
         // Par défaut, on commence en mode neutre. Aucune interaction n'est possible
         // tant qu'un bouton du menu n'est pas cliqué.
         SetMode(EAppMode.None);
+    }
+
+    // ---------- Un seul bouton de menu par appui ----------
+    // Chaque main a deux rayons actifs (manette et suivi des mains) pilotés par la même gâchette, avec une
+    // orientation un peu différente : un même appui pouvait sélectionner « Défis » ET « Réaliser liaison » juste
+    // au-dessus (le défi démarrait et le sous-menu restait affiché). Les clics d'une même image sont donc mis en
+    // attente, et un seul est exécuté : de préférence celui du rayon de la manette.
+
+    readonly List<(System.Action action, string bouton, string interacteur)> clicsEnAttente =
+        new List<(System.Action, string, string)>();
+
+    void BrancherBoutonsMenus()
+    {
+        foreach (var menu in new[] { menuRoot, liaisonSubMenu })
+        {
+            if (menu == null) continue;
+            foreach (var b in menu.GetComponentsInChildren<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>(true))
+            {
+                var evenement = b.selectEntered;
+                var appels = new List<System.Action>();
+                for (int i = 0; i < evenement.GetPersistentEventCount(); i++)
+                {
+                    var cible = evenement.GetPersistentTarget(i);
+                    var methode = cible != null ? cible.GetType().GetMethod(evenement.GetPersistentMethodName(i), System.Type.EmptyTypes) : null;
+                    if (methode == null) continue;
+                    appels.Add(() => methode.Invoke(cible, null));
+                    evenement.SetPersistentListenerState(i, UnityEngine.Events.UnityEventCallState.Off);   // remplacé par la file d'attente
+                }
+                if (b.name == "Défis") appels.Add(OnDefisClicked);
+                if (appels.Count == 0) continue;
+                string nom = b.name;
+                evenement.AddListener(args => clicsEnAttente.Add((() => appels.ForEach(a => a()), nom, CheminInteracteur(args.interactorObject))));
+            }
+        }
+    }
+
+    static string CheminInteracteur(UnityEngine.XR.Interaction.Toolkit.IXRSelectInteractor interacteur)
+    {
+        if (interacteur == null) return "";
+        string c = interacteur.transform.name;
+        for (var t = interacteur.transform.parent; t != null; t = t.parent) c = t.name + "/" + c;
+        return c;
+    }
+
+    void LateUpdate()
+    {
+        if (clicsEnAttente.Count == 0) return;
+        // Préférence au rayon de la manette ; sinon, le premier arrivé
+        var choisi = clicsEnAttente.FirstOrDefault(c => c.interacteur.Contains("Controller"));
+        if (choisi.action == null) choisi = clicsEnAttente[0];
+        foreach (var c in clicsEnAttente.Where(c => c.bouton != choisi.bouton || c.interacteur != choisi.interacteur))
+            Debug.Log($"[MenuManager] Clic sur « {c.bouton} » ignoré ({c.interacteur}) : « {choisi.bouton} » a déjà été choisi par le même appui.");
+        clicsEnAttente.Clear();
+        choisi.action();
+    }
+
+    /// <summary>
+    /// Ajoute le bouton « Défis » au menu principal, entre « Réaliser liaison » et « Quitter » (qui descend d'un cran),
+    /// avec la même apparence que les autres boutons.
+    /// </summary>
+    void CreerBoutonDefis()
+    {
+        if (menuRoot == null || menuRoot.transform.Find("Défis") != null) return;
+        Transform realiser = menuRoot.transform.Find("Réaliser liaison");
+        Transform quitter = menuRoot.transform.Find("Quitter");
+        if (realiser == null || quitter == null) return;
+        var rRealiser = realiser.GetComponent<Renderer>();
+        var rQuitter = quitter.GetComponent<Renderer>();
+        float hauteurLigne = rRealiser.bounds.size.y;
+        float yRealiser = rRealiser.bounds.center.y, yQuitter = rQuitter.bounds.center.y;
+        const float pas = 0.12f;   // m entre deux boutons : les quatre tiennent dans le cadre du menu
+        float yDefis = yRealiser - pas;
+        quitter.position += Vector3.up * ((yDefis - pas) - yQuitter);   // Quitter descend sous Défis
+
+        var go = new GameObject("Défis");
+        go.transform.SetParent(menuRoot.transform, false);
+        // 2 cm devant le cadre (côté joueur) : sinon le cadre semi-transparent se dessine par-dessus le texte
+        go.transform.position = new Vector3(rRealiser.bounds.center.x, yDefis, rRealiser.bounds.center.z) + menuRoot.transform.forward * 0.02f;
+        go.transform.rotation = Quaternion.LookRotation(-menuRoot.transform.forward, Vector3.up);   // lisible depuis la salle
+        go.transform.localScale = Vector3.one / Mathf.Max(1e-4f, menuRoot.transform.lossyScale.x);  // le menu est réduit : taille réelle en mètres
+        var texte = go.AddComponent<TMPro.TextMeshPro>();
+        texte.text = "Défis";
+        texte.alignment = TMPro.TextAlignmentOptions.Center;
+        texte.enableWordWrapping = false;
+        texte.fontSize = hauteurLigne * 16f;
+        // Même gris foncé que le texte des autres boutons. Le projet est en espace linéaire : la couleur des sommets
+        // de TextMeshPro s'affiche plus claire, on donne donc directement l'équivalent linéaire (0,36 affiché).
+        texte.color = new Color(0.36f, 0.36f, 0.38f).linear;
+        // Le cadre semi-transparent du menu se dessinait par-dessus le texte (texte pâle) : le texte passe après lui
+        var cadre = menuRoot.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name.StartsWith("Cadre"));
+        int fileCadre = cadre != null && cadre.sharedMaterial != null ? cadre.sharedMaterial.renderQueue : 3000;
+        texte.fontMaterial.renderQueue = Mathf.Max(3001, fileCadre + 1);
+        texte.rectTransform.sizeDelta = new Vector2(rRealiser.bounds.size.x, hauteurLigne * 1.4f);
+        var col = go.AddComponent<BoxCollider>();
+        col.size = new Vector3(rRealiser.bounds.size.x * 0.8f, hauteurLigne * 1.3f, 0.01f);
+        var bouton = go.AddComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>();
+        // (branché par BrancherBoutonsMenus, comme les autres boutons)
     }
 
     /// <summary>
@@ -143,137 +244,174 @@ public class MenuManager : MonoBehaviour
         return currentMode;
     }
 
+    #region Pause : le bouton Menu ne détruit plus le travail
+
+    // Le bouton Menu met l'activité en pause (rien n'est effacé) ; rappuyer, ou choisir la même activité, la reprend.
+    // On n'efface que pour une autre activité, ou avec Quitter. (Avant : chaque appui sur Menu effaçait tout.)
+    private bool enPause;
+    private bool defisEnPause;   // la pause a interrompu un défi
+    private EAppMode modeAvantPause;
+    private EBondType typeAvantPause;
+
+    /// <summary>Vrai quand le menu est ouvert par-dessus une activité en cours (atomes conservés).</summary>
+    public bool EnPause => enPause;
+
+    /// <summary>
+    /// Prépare l'activité choisie dans le menu : celle qui était en pause reprend telle quelle,
+    /// une autre commence sur une scène vide. Renvoie vrai en cas de reprise.
+    /// </summary>
+    bool PreparerActivite(EAppMode mode, EBondType type)
+    {
+        bool reprise = enPause && !defisEnPause && modeAvantPause == mode && (mode != EAppMode.Bonding_AtomSelection || typeAvantPause == type);
+        if (Defis.Actif) Defis.Arreter();   // une autre activité termine les défis
+        defisEnPause = false;
+        enPause = false;
+        if (!reprise) NettoyerScene();
+        return reprise;
+    }
+
+    void FermerMenus()
+    {
+        if (menuRoot != null) menuRoot.SetActive(false);
+        if (liaisonSubMenu != null) liaisonSubMenu.SetActive(false);
+    }
+
+    void FaireClignoter(EBondType type)
+    {
+        var compat = BondCompatibilityManager.Instance;
+        if (compat == null) return;
+        if (type == EBondType.Covalent) compat.HighlightCovalentCompatibleAtoms();
+        else compat.HighlightCompatibleAtoms(ConvertirTypeLiaison(type));
+    }
+
+    void ArreterClignotement()
+    {
+        if (BondCompatibilityManager.Instance != null) BondCompatibilityManager.Instance.StopAllHighlighting();
+    }
+
+    // En reprenant la visualisation, la fiche de l'atome affiché revient
+    void RemontrerFiche()
+    {
+        var atome = atomManager != null ? atomManager.GetActiveAtoms().LastOrDefault(a => a != null) : null;
+        var clic = atome != null ? atome.GetComponent<AtomClickable>() : null;
+        if (clic != null) FicheElement.Afficher(ElementsChimiques.Trouver(clic.elementName), atome.transform);
+    }
+
+    string NomActivite(EAppMode mode, EBondType type) =>
+        defisEnPause ? $"Défis (défi {Defis.Index + 1})" :
+        mode == EAppMode.AtomVisualization ? "Visualiser un atome" :
+        type == EBondType.Covalent ? "Liaison covalente" : type == EBondType.Ionic ? "Liaison ionique" : "Liaison hydrogène";
+
+    #endregion
+
     #region Méthodes pour les boutons du menu principal
 
     // À connecter au bouton "Visualiser Atome"
     public void OnVisualiserAtomeClicked()
     {
         Debug.Log("Bouton 'Visualiser Atome' cliqué.");
-
-        // NOUVEAU : S'assurer que tout clignotement est arrêté
-        if (BondCompatibilityManager.Instance != null)
-        {
-            Debug.Log("BondCompatibilityManager trouvé. Arrêt du clignotement.");
-            BondCompatibilityManager.Instance.StopAllHighlighting();
-        }
-        else
-        {
-            Debug.LogWarning("BondCompatibilityManager.Instance est NULL. Impossible d'arrêter le clignotement.");
-        }
-
+        ArreterClignotement();
+        bool reprise = PreparerActivite(EAppMode.AtomVisualization, currentBondType);
         SetMode(EAppMode.AtomVisualization);
-
-        // Masquer le sous-menu des liaisons s'il est ouvert
-        if (liaisonSubMenu != null)
-        {
-            liaisonSubMenu.SetActive(false);
-        }
-
-        // Masquer le menu principal pour libérer la vue
-        if (menuRoot != null)
-        {
-            menuRoot.SetActive(false);
-        }
+        FermerMenus();
+        if (reprise) RemontrerFiche();
     }
 
-    // À connecter au bouton "Réaliser Liaison"
+    // À connecter au bouton "Réaliser Liaison" : n'efface rien, affiche seulement le sous-menu
     public void OnRealiserLiaisonClicked()
     {
         Debug.Log("Bouton 'Réaliser Liaison' cliqué.");
-
-        // Affiche le sous-menu des liaisons
-        if (liaisonSubMenu != null)
-        {
-            liaisonSubMenu.SetActive(true);
-        }
-
-        // Masque le menu principal pour ne laisser que le sous-menu visible
-        if (menuRoot != null)
-        {
-            menuRoot.SetActive(false);
-        }
+        if (liaisonSubMenu != null) liaisonSubMenu.SetActive(true);
+        if (menuRoot != null) menuRoot.SetActive(false);
     }
 
-    // À connecter au bouton "Quitter"
+    // À connecter au bouton "Quitter" : seul moyen de tout effacer
     public void OnQuitterClicked()
     {
         Debug.Log("Bouton 'Quitter' cliqué. Annulation des actions et fermeture du menu.");
-
-        // NOUVEAU : Arrêter le clignotement des éléments sur le tableau
-        if (BondCompatibilityManager.Instance != null)
-        {
-            BondCompatibilityManager.Instance.StopAllHighlighting();
-        }
-
-        // 1. Masquer le menu principal et le sous-menu
-        if (menuRoot != null)
-        {
-            menuRoot.SetActive(false);
-        }
-        if (liaisonSubMenu != null)
-        {
-            liaisonSubMenu.SetActive(false);
-        }
-
-        // 2. Effacer les liaisons et tous les atomes actuellement dans la scène
+        ArreterClignotement();
+        FermerMenus();
+        enPause = false;
+        defisEnPause = false;
+        Defis.Arreter();
         NettoyerScene();
-
-        // 3. Réinitialiser l'état de l'application à "None"
-        //    Ceci va aussi vider la liste des atomes sélectionnés pour les liaisons.
         SetMode(EAppMode.None);
+    }
+
+    // Bouton « Défis » (créé au lancement dans le menu principal)
+    public void OnDefisClicked()
+    {
+        Debug.Log("Bouton 'Défis' cliqué.");
+        FermerMenus();
+        if (enPause && defisEnPause && Defis.Actif)
+        {
+            // Reprise du défi en cours, avec ses atomes
+            enPause = false; defisEnPause = false;
+            currentBondType = typeAvantPause;
+            SetMode(EAppMode.Bonding_AtomSelection);
+            if (currentBondType == EBondType.Hydrogen) LiaisonsHydrogene.Activer();
+            Defis.Reprendre();
+            return;
+        }
+        enPause = false; defisEnPause = false;
+        ArreterClignotement();
+        Defis.Demarrer(this);
+    }
+
+    /// <summary>Efface atomes, liaisons, panneaux et clignotements (utilisé entre deux défis).</summary>
+    public void EffacerScene()
+    {
+        ArreterClignotement();
+        NettoyerScene();
+    }
+
+    /// <summary>Passe en mode liaison du type voulu, sans mode d'emploi ni clignotement (le défi s'en charge).</summary>
+    public void ActiverLiaisonPourDefi(EBondType type)
+    {
+        currentBondType = type;
+        SetMode(EAppMode.Bonding_AtomSelection);
+        if (type == EBondType.Hydrogen) LiaisonsHydrogene.Activer();
     }
 
     #endregion
 
     #region Méthodes pour les boutons du sous-menu Liaison
 
+    void ChoisirLiaison(EBondType type)
+    {
+        bool reprise = PreparerActivite(EAppMode.Bonding_AtomSelection, type);
+        currentBondType = type;
+        SetMode(EAppMode.Bonding_AtomSelection);
+        FermerMenus();
+        if (type == EBondType.Hydrogen)
+        {
+            LiaisonsHydrogene.Activer();
+            // Mode d'emploi : construire deux molécules, puis les approcher (pas à la reprise : on sait déjà)
+            if (!reprise && atomManager != null && atomManager.SpawnPoint != null)
+                ExplicationLiaison.Afficher(ExplicationsChimie.GuideHydrogene(), atomManager.SpawnPoint.position);
+        }
+        FaireClignoter(type);
+    }
+
     // À connecter au bouton "Liaison Covalente"
     public void OnLiaisonCovalenteClicked()
     {
         Debug.Log("Sous-menu 'Liaison Covalente' cliqué.");
-        currentBondType = EBondType.Covalent;
-        SetMode(EAppMode.Bonding_AtomSelection);
-        if (liaisonSubMenu != null) liaisonSubMenu.SetActive(false);
-
-        // NOUVEAU: Faire clignoter les atomes compatibles
-        if (BondCompatibilityManager.Instance != null)
-        {
-            BondCompatibilityManager.Instance.HighlightCovalentCompatibleAtoms();
-        }
+        ChoisirLiaison(EBondType.Covalent);
     }
 
     // À connecter au bouton "Liaison Ionique"
     public void OnLiaisonIoniqueClicked()
     {
         Debug.Log("Sous-menu 'Liaison Ionique' cliqué.");
-        currentBondType = EBondType.Ionic;
-        SetMode(EAppMode.Bonding_AtomSelection);
-        if (liaisonSubMenu != null) liaisonSubMenu.SetActive(false);
-
-        // NOUVEAU: Faire clignoter les atomes compatibles
-        if (BondCompatibilityManager.Instance != null)
-        {
-            BondCompatibilityManager.Instance.HighlightCompatibleAtoms(BondSelectionUI.BondType.Ionic);
-        }
+        ChoisirLiaison(EBondType.Ionic);
     }
 
     // À connecter au bouton "Liaison Hydrogène"
     public void OnLiaisonHydrogeneClicked()
     {
         Debug.Log("Sous-menu 'Liaison Hydrogène' cliqué.");
-        currentBondType = EBondType.Hydrogen;
-        SetMode(EAppMode.Bonding_AtomSelection);
-        if (liaisonSubMenu != null) liaisonSubMenu.SetActive(false);
-        LiaisonsHydrogene.Activer();
-        // Mode d'emploi : construire deux molécules, puis les approcher
-        if (atomManager != null && atomManager.SpawnPoint != null)
-            ExplicationLiaison.Afficher(ExplicationsChimie.GuideHydrogene(), atomManager.SpawnPoint.position);
-
-        // NOUVEAU: Faire clignoter les atomes compatibles
-        if (BondCompatibilityManager.Instance != null)
-        {
-            BondCompatibilityManager.Instance.HighlightCompatibleAtoms(BondSelectionUI.BondType.Hydrogen);
-        }
+        ChoisirLiaison(EBondType.Hydrogen);
     }
 
     #endregion
@@ -365,61 +503,45 @@ public class MenuManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Affiche ou masque le menu principal ou le sous-menu en fonction du contexte.
+    /// Bouton Menu de la manette. Menu fermé : l'activité en cours se met en pause (rien n'est effacé) et le menu
+    /// s'affiche. Menu ouvert : il se referme et l'activité reprend exactement où elle en était.
     /// </summary>
     public void ToggleMenuVisibility()
     {
-        // CAS 0: Le sous-menu est visible. Une pression sur le bouton menu doit tout fermer (comme Quitter).
-        if (liaisonSubMenu != null && liaisonSubMenu.activeSelf)
+        bool menuVisible = (menuRoot != null && menuRoot.activeSelf) || (liaisonSubMenu != null && liaisonSubMenu.activeSelf);
+        if (menuVisible)
         {
-            Debug.Log("Fermeture générale depuis le sous-menu visible.");
-            OnQuitterClicked();
+            FermerMenus();
+            if (enPause) Reprendre();
+            else SetMode(EAppMode.None);
             return;
         }
 
-        // CAS 1 : On est en mode liaison (et le sous-menu est caché), le bouton menu doit ramener le SOUS-MENU.
-        if (currentMode == EAppMode.Bonding_AtomSelection)
+        enPause = currentMode != EAppMode.None;
+        defisEnPause = enPause && Defis.Actif;
+        modeAvantPause = currentMode;
+        typeAvantPause = currentBondType;
+        ArreterClignotement();
+        if (menuRoot != null) menuRoot.SetActive(true);
+        SetMode(EAppMode.None);
+        if (enPause && menuRoot != null)
+            ExplicationLiaison.Afficher(ExplicationsChimie.Pause(NomActivite(modeAvantPause, typeAvantPause)), menuRoot.transform.position);
+    }
+
+    /// <summary>Reprend l'activité mise en pause par le bouton Menu, avec tous ses atomes.</summary>
+    void Reprendre()
+    {
+        enPause = false;
+        currentBondType = typeAvantPause;
+        SetMode(modeAvantPause);
+        if (modeAvantPause == EAppMode.Bonding_AtomSelection)
         {
-            Debug.Log("Retour au sous-menu des liaisons et nettoyage de la scène.");
-
-            // Arrêter tout clignotement en cours
-            if (BondCompatibilityManager.Instance != null)
-            {
-                BondCompatibilityManager.Instance.StopAllHighlighting();
-            }
-
-            // Nettoyer la scène des atomes et des liaisons
-            NettoyerScene();
-
-            // Afficher le sous-menu
-            if (liaisonSubMenu != null) liaisonSubMenu.SetActive(true);
-            if (menuRoot != null) menuRoot.SetActive(false); // S'assurer que le menu principal est masqué
-
-            // On se remet en mode neutre pour que seul le sous-menu soit interactif.
-            SetMode(EAppMode.None);
-            return; // On arrête l'exécution ici.
+            if (typeAvantPause == EBondType.Hydrogen) LiaisonsHydrogene.Activer();
+            if (defisEnPause) Defis.Reprendre();
+            else FaireClignoter(typeAvantPause);
         }
-
-        // CAS 2 : Logique normale pour le menu principal.
-        if (menuRoot == null) return;
-
-        bool isMenuCurrentlyActive = menuRoot.activeSelf;
-
-        if (isMenuCurrentlyActive)
-        {
-            // Si le menu est déjà visible, on le ferme et on réinitialise tout.
-            OnQuitterClicked();
-        }
-        else
-        {
-            // Si le menu est masqué, on nettoie tout et ENSUITE on le réaffiche.
-            Debug.Log("Menu principal ré-affiché. Nettoyage de la scène...");
-
-            if (BondCompatibilityManager.Instance != null) BondCompatibilityManager.Instance.StopAllHighlighting();
-            NettoyerScene();
-
-            menuRoot.SetActive(true);
-            SetMode(EAppMode.None); // On se met en mode neutre, car le menu est maintenant l'interaction principale.
-        }
+        else if (modeAvantPause == EAppMode.AtomVisualization)
+            RemontrerFiche();
+        defisEnPause = false;
     }
 }

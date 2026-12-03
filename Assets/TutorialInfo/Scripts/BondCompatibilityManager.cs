@@ -75,6 +75,13 @@ public class BondCompatibilityManager : MonoBehaviour
     public void HighlightCovalentCompatibleAtoms() =>
         FaireClignoter(nom => IsCompatible(nom, BondSelectionUI.BondType.Simple), "covalente");
 
+    /// <summary>Fait clignoter seulement ces éléments (symboles ou noms) : utilisé par les défis.</summary>
+    public void HighlightElements(IEnumerable<string> elements)
+    {
+        var voulus = new HashSet<int>(elements.Select(ElementsChimiques.Trouver).Where(e => e != null).Select(e => e.Z));
+        FaireClignoter(nom => ElementsChimiques.Trouver(nom) is ElementChimique e && voulus.Contains(e.Z), "défi");
+    }
+
     void FaireClignoter(System.Func<string, bool> compatible, string libelle)
     {
         var cases = FindObjectsByType<AtomClickable>(FindObjectsSortMode.None);

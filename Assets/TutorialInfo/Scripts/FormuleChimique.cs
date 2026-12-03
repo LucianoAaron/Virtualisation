@@ -147,6 +147,32 @@ public static class FormuleChimique
         return sb.ToString();
     }
 
+    /// <summary>Clé de comparaison d'une formule écrite (ex. "H2O" -> notation de Hill "H2O", "NH3" -> "H3N").</summary>
+    public static string CleHill(string formule)
+    {
+        if (string.IsNullOrEmpty(formule)) return null;
+        var compte = new Dictionary<string, int>();
+        foreach (Match m in Regex.Matches(formule, @"([A-Z][a-z]?)(\d*)"))
+        {
+            int n = m.Groups[2].Value.Length > 0 ? int.Parse(m.Groups[2].Value) : 1;
+            compte[m.Groups[1].Value] = (compte.TryGetValue(m.Groups[1].Value, out int c) ? c : 0) + n;
+        }
+        return Hill(compte);
+    }
+
+    /// <summary>Clé de comparaison d'un ensemble d'atomes ; <paramref name="reduire"/> divise par le PGCD (cristal Na₂Cl₂ = NaCl).</summary>
+    public static string CleHill(IEnumerable<ElementChimique> atomes, bool reduire = false)
+    {
+        var compte = Compter(atomes.Where(e => e != null).Select(e => e.Symbole));
+        if (compte.Count == 0) return null;
+        if (reduire)
+        {
+            int p = compte.Values.Aggregate(Pgcd);
+            compte = compte.ToDictionary(kv => kv.Key, kv => kv.Value / p);
+        }
+        return Hill(compte);
+    }
+
     static string Indice(int n) => n > 1 ? $"<sub>{n}</sub>" : "";
     static string Indices(string formule) => Regex.Replace(formule, @"(\d+)", "<sub>$1</sub>");
     static int Pgcd(int a, int b) { while (b != 0) { int t = b; b = a % b; a = t; } return System.Math.Abs(a); }
