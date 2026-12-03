@@ -24,7 +24,8 @@ public static class RendreObjetsAttrapables
     // Dans le décor général, seuls ces matériaux sont des objets mobiles (le reste : murs, fenêtres, rideaux,
     // radiateurs, étagères, tableau, livres fusionnés à l'import…)
     static readonly string[] MateriauxMobilesDecor =
-        { "Bone", "Cartilage", "Muscular_ending", "Muscular_origin", "Suture", "Teeth", "MI_BookGrey", "MI_BookLightBlue", "MI_Box.001", "MI_Box2" };
+        { "Bone", "Cartilage", "Muscular_ending", "Muscular_origin", "Suture", "Teeth", "MI_BookGrey", "MI_BookLightBlue", "MI_Box.001", "MI_Box2",
+          "MI_BookBlue", "MI_BookRed" };   // livres séparés par SeparerLivres
 
     // Noms génériques de l'export : ces pièces se regroupent avec tout ce qu'elles touchent.
     // Les pièces nommées (fiole, trépied, bec Bunsen…) ne fusionnent qu'avec les pièces du même nom.
@@ -53,6 +54,7 @@ public static class RendreObjetsAttrapables
             bool decor = zone.name == "Scene Collection";
             foreach (Transform t in zone)
             {
+                if (!t.gameObject.activeSelf) continue;   // ex. meshes de livres fusionnés, remplacés par SeparerLivres
                 var r = t.GetComponent<Renderer>();
                 if (r == null || t.GetComponent<Collider>() == null) continue;
                 Vector3 s = r.bounds.size;
@@ -79,6 +81,8 @@ public static class RendreObjetsAttrapables
             {
                 if (mobiles[i].transform.parent != mobiles[j].transform.parent) continue;
                 if (!bornes[i].Intersects(bornes[j])) continue;
+                // Les livres d'une étagère se touchent : chacun reste un objet à part
+                if (jetons[i] == "Livre" || jetons[j] == "Livre") continue;
                 bool fusion = jetons[i] == jetons[j] || Generiques.Contains(jetons[i]) || Generiques.Contains(jetons[j]);
                 if (fusion) parent[Racine(i)] = Racine(j);
             }
@@ -130,7 +134,7 @@ public static class RendreObjetsAttrapables
         if (mats.Any(m => m == "material_0" || m == "cupboard.002")) return "Chaise";
         if (mats.Any(m => m == "BASE" || m == "METAL")) return "Tabouret";
         if (mats.Any(m => m.StartsWith("VIDRO"))) return "MontageVerrerie";
-        if (mats.Any(m => m.StartsWith("MI_Book"))) return "Livre";
+        if (mats.Any(m => m.StartsWith("MI_Book")) || g.Any(r => r.name.StartsWith("Livre_"))) return "Livre";
         if (mats.Any(m => m.StartsWith("MI_Box"))) return "Carton";
         var jeton = g.Select(r => Jeton(r.name)).FirstOrDefault(j => !Generiques.Contains(j));
         if (jeton != null && NomsFrancais.TryGetValue(jeton, out string fr)) return fr;

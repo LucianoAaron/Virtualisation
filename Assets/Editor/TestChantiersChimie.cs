@@ -228,9 +228,9 @@ public static class TestChantiersChimie
             {
                 var c = cases.First(x => ElementsChimiques.Trouver(x.elementName)?.Symbole == sym);
                 var col = FicheElement.CouleurPartenaire(c);
-                return col == null ? "-" : col.Value == FicheElement.CouleurCovalente ? "vert" : col.Value == FicheElement.CouleurIonique ? "orange" : "autre";
+                return col == null ? "-" : col.Value == FicheElement.CouleurCovalente ? "vert" : col.Value == FicheElement.CouleurIonique ? "rose" : "autre";
             }
-            var attendu = new[] { ("H", "vert"), ("C", "vert"), ("N", "vert"), ("Cl", "vert"), ("Na", "orange"), ("Mg", "orange"), ("Fe", "orange"), ("Ne", "-"), ("He", "-"), ("O", "-") };
+            var attendu = new[] { ("H", "vert"), ("C", "vert"), ("N", "vert"), ("Cl", "vert"), ("Na", "rose"), ("Mg", "rose"), ("Fe", "rose"), ("Ne", "-"), ("He", "-"), ("O", "-") };
             Verifier(attendu.All(x => Couleur(x.Item1) == x.Item2) && FicheElement.TexteFiche.Contains("Se lie avec"),
                 $"partenaires de O : {string.Join(", ", attendu.Select(x => $"{x.Item1}={Couleur(x.Item1)}"))} ; {FicheElement.NombrePartenairesAffiches} cadres de partenaires ; fiche « Se lie avec » présente");
             Apercu("visualisation_partenaires_O", caseO.GetComponent<Renderer>().bounds.center, 0f);
@@ -374,6 +374,55 @@ public static class TestChantiersChimie
                 $"autre activité (visualisation) : la scène repart de zéro ({am.GetActiveAtomCount()} atome)");
         }
 
+        // ---- Mode liaison : clignotement selon les atomes posés, indicateurs sous les atomes, corbeille
+        log.AppendLine("\n-- 3a quater. Mode liaison : clignotement selon les atomes, indicateurs, corbeille");
+        menu.OnQuitterClicked(); yield return 0.8f;
+        menu.OnLiaisonIoniqueClicked(); yield return 0.6f;
+        Cliquer(cases, "Sodium"); yield return 1f;
+        {
+            var anions = new[] { "Br", "Cl", "F", "I", "N", "O", "S" };
+            var clignote = Clignotent(cases).OrderBy(x => x).ToList();
+            var na = am.GetActiveAtoms()[0];
+            string indNa = na.GetComponent<IndicateurValence>()?.Texte ?? "";
+            Verifier(clignote.SequenceEqual(anions) && indNa.Contains("peut céder 1"),
+                $"après Na : seules les cases {string.Join(" ", clignote)} clignotent ; sous Na : « {Plat(indNa)} »");
+            Cliquer(cases, "Chlore"); yield return 1.2f;
+            var a2 = am.GetActiveAtoms();
+            if (a2.Count == 2)
+            {
+                Tenir(a2[1], Pres(a2[0], a2[1], 0.4f)); yield return 5f; Lacher(a2[1]);
+                yield return 0.6f;
+                string indNa2 = a2[0].GetComponent<IndicateurValence>()?.Texte ?? "";
+                string indCl = a2[1].GetComponent<IndicateurValence>()?.Texte ?? "";
+                Verifier(indNa2.Contains("ion stable") && indCl.Contains("ion stable") && Clignotent(cases).Count == 18,
+                    $"NaCl formé : « {Plat(indNa2)} », « {Plat(indCl)} » ; tout reclignote pour un nouveau composé ({Clignotent(cases).Count} cases)");
+                Apercu("liaison_indicateurs_NaCl", (a2[0].transform.position + a2[1].transform.position) / 2f, 1.2f);
+            }
+            else Verifier(false, $"Na et Cl apparus ({a2.Count})");
+
+            menu.OnQuitterClicked(); yield return 0.8f;
+            menu.OnLiaisonCovalenteClicked(); yield return 0.3f;
+            Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); yield return 1.2f;
+            var a3 = am.GetActiveAtoms();
+            GameObject o = a3[0], h = a3[1];
+            string ind0 = o.GetComponent<IndicateurValence>()?.Texte ?? "";
+            Tenir(h, Pres(o, h, 0.45f)); yield return 1.5f; Lacher(h);
+            string indO = o.GetComponent<IndicateurValence>()?.Texte ?? "", indH = h.GetComponent<IndicateurValence>()?.Texte ?? "";
+            Verifier(ind0.Contains("2 liaisons possibles") && indO.Contains("1 liaison possible") && indH.Contains("complet"),
+                $"indicateurs : O seul « {Plat(ind0)} », puis O « {Plat(indO)} », H « {Plat(indH)} »");
+
+            // Corbeille : on y lâche H, la liaison se défait
+            Verifier(Corbeille.Visible, $"corbeille visible en mode liaison (en {Corbeille.Position:F2})");
+            Apercu("corbeille", Corbeille.Position, 1.6f);
+            Tenir(h, Corbeille.Position + Vector3.up * 0.1f); Lacher(h);
+            yield return 0.6f;
+            string indO2 = o.GetComponent<IndicateurValence>()?.Texte ?? "";
+            Verifier(h == null && am.GetActiveAtomCount() == 1 && Cov(o).liaisonsActives == 0 && indO2.Contains("2 liaisons possibles"),
+                $"H lâché dans la corbeille : retiré ({am.GetActiveAtomCount()} atome restant), O de nouveau libre « {Plat(indO2)} »");
+            menu.OnVisualiserAtomeClicked(); yield return 0.3f;
+            Verifier(!Corbeille.Visible, "pas de corbeille en mode visualisation");
+        }
+
         log.AppendLine("\n-- 3b. Ionique Na + Cl");
         menu.OnQuitterClicked(); yield return 1f;
         menu.OnLiaisonIoniqueClicked(); yield return 0.3f;
@@ -390,6 +439,9 @@ public static class TestChantiersChimie
             var grands = Object.FindObjectsOfType<Renderer>().Where(r => (r is ParticleSystemRenderer || r is LineRenderer) && r.bounds.size.magnitude > 3f).ToList();
             Verifier(a.All(x => x.GetComponentsInChildren<ParticleSystem>().Length == 0) && grands.Count == 0,
                 $"plus de particules sans matériau autour des ions (« rayon laser » rose) ; grands objets hors labo : {string.Join(", ", grands.Select(r => r.name))}");
+            var points = Object.FindObjectsOfType<Transform>().Where(x => x.name == "PointLiaisonIonique").ToList();
+            Verifier(points.Count == 8 && Object.FindObjectsOfType<LineRenderer>().All(l => !l.name.StartsWith("LiaisonIonique")),
+                $"liaison ionique dessinée en points jaunes ({points.Count} points), plus de trait");
             Lacher(a[0]);
             yield return 0.3f;
             Apercu("ionique_NaCl", (a[0].transform.position + a[1].transform.position) / 2f + Vector3.up * 0.1f, 1.3f);
@@ -576,6 +628,17 @@ public static class TestChantiersChimie
                  Clignotent(cases).OrderBy(x => x).SequenceEqual(new[] { "H", "O" }),
             $"Menu puis Défis : on retrouve le défi 2 et ses atomes ({am.GetActiveAtomCount()})");
 
+        // Bloqué depuis 2 minutes : 2e indice et bouton « Passer ce défi »
+        Verifier(!Defis.PasserPropose, "pas de bouton « Passer » au début du défi");
+        Defis.SimulerAttente(130f); yield return 0.3f;
+        Verifier(Defis.PasserPropose && Defis.TexteBanniere.Contains("Indice") && Defis.TexteBanniere.Contains("2 atomes H"),
+            $"après 2 min : « {Plat(Defis.TexteBanniere)} » et bouton « Passer ce défi »");
+        var boutonPasser = GameObject.Find("BoutonPasserDefi");
+        if (boutonPasser != null) Apercu("defi_passer", boutonPasser.transform.position, 1.4f);
+        Defis.Passer(); yield return 0.3f;
+        Verifier(Defis.Index == 2 && !Defis.Reussi && !Defis.PasserPropose && Defis.TexteBanniere.Contains("Défi 3/10") && Defis.NombreReussis == 1,
+            $"« Passer » : défi 3 lancé sans valider le 2 (« {Plat(Defis.TexteBanniere)} »)");
+
         // Défi ionique : MgCl₂
         Defis.AllerA(menu, 7); yield return 0.5f;
         Cliquer(cases, "Magnesium"); Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore");
@@ -622,6 +685,9 @@ public static class TestChantiersChimie
         var objets = ObjetsAttrapables.Objets.Where(o => o != null).ToList();
         Verifier(objets.Count >= 100 && objets.All(o => o.useGravity && !o.isKinematic && o.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRGrabInteractable>() != null),
             $"{objets.Count} objets attrapables avec gravité ({string.Join(", ", objets.Select(o => System.Text.RegularExpressions.Regex.Replace(o.name, "_[0-9]+$", "")).Distinct())})");
+        var livres = objets.Where(o => o.name.StartsWith("Livre_")).ToList();
+        Verifier(livres.Count >= 34 && livres.All(l => l.GetComponentsInChildren<Renderer>().Select(r => r.bounds).Aggregate((x, y) => { x.Encapsulate(y); return x; }).size.magnitude < 0.9f),
+            $"{livres.Count} livres attrapables un par un");
         var departs = objets.ToDictionary(o => o, o => o.position);
         foreach (var o in objets) o.WakeUp();   // pire cas : tout est réveillé en même temps
         yield return 4f;

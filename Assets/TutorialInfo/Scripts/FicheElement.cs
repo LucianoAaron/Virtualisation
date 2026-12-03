@@ -48,7 +48,7 @@ public class FicheElement : MonoBehaviour
     // ---------- Sur le tableau : case encadrée, partenaires qui clignotent ----------
 
     public static readonly Color CouleurCovalente = new Color(0.25f, 0.9f, 0.35f);   // vert
-    public static readonly Color CouleurIonique = new Color(1f, 0.6f, 0.15f);        // orange
+    public static readonly Color CouleurIonique = new Color(1f, 0.3f, 0.75f);        // rose vif (l'orange se perdait sur les cases orange des alcalins)
     static readonly Color CouleurCadre = new Color(1f, 0.85f, 0.2f);                 // jaune
 
     static Transform cadre;
@@ -233,8 +233,8 @@ public class FicheElement : MonoBehaviour
         return titre +
                (covalents.Count > 0 ? $"<color=#7CFC8A>covalente</color> {Liste(covalents)}" : "") +
                (covalents.Count > 0 && ioniques.Count > 0 ? "  ·  " : "") +
-               (ioniques.Count > 0 ? $"<color=#FFB347>ionique</color> {Liste(ioniques)}" : "") +
-               "\n<size=85%><color=#9FB0C8>Sur le tableau, ses partenaires clignotent : vert = covalente, orange = ionique.</color></size>";
+               (ioniques.Count > 0 ? $"<color=#FF6EC7>ionique</color> {Liste(ioniques)}" : "") +
+               "\n<size=85%><color=#9FB0C8>Sur le tableau, ses partenaires clignotent : vert = covalente, rose = ionique.</color></size>";
     }
 
     public static Color CouleurFamille(FamilleChimique f)

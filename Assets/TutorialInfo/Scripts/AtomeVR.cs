@@ -141,6 +141,8 @@ public class AtomeVR : MonoBehaviour
     void AuLacher(SelectExitEventArgs args)
     {
         if (corps == null) return;
+        // Lâché dans la corbeille : l'atome est retiré
+        if (Corbeille.Contient(transform.position)) { Corbeille.Jeter(gameObject); return; }
         bool fige = EstLie();
         corps.isKinematic = fige;
         corps.constraints = fige ? RigidbodyConstraints.FreezeAll : RigidbodyConstraints.None;
@@ -250,6 +252,13 @@ public class AtomeVR : MonoBehaviour
                 break;
 
         }
+        AjouterIndicateur();
+    }
+
+    // Indicateur « liaisons possibles / électrons à céder » sous l'atome
+    void AjouterIndicateur()
+    {
+        if (GetComponent<IndicateurValence>() == null) gameObject.AddComponent<IndicateurValence>();
     }
 
     void Retirer<T>() where T : MonoBehaviour

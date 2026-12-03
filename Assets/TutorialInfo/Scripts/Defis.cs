@@ -57,6 +57,7 @@ public class Defis : MonoBehaviour
 
     const string ClePrefs = "VirtualChimie.DefisReussis";
     const float DelaiSuivant = 8f;
+    const float DelaiAide = 120f;   // s sans réussite avant le 2e indice et le bouton « Passer »
 
     static Defis instance;
     MenuManager menu;
@@ -66,13 +67,21 @@ public class Defis : MonoBehaviour
     TextMeshPro banniere;
     int indexCourant = -1;
     float tempsReussite = -1f;
+    float tempsDebutDefi;
+    bool aideAffichee;
     bool termine;
+    TextMeshPro boutonPasser;
 
     public static bool Actif => instance != null && instance.indexCourant >= 0;
     public static int Index => instance != null ? instance.indexCourant : -1;
     public static bool Reussi => instance != null && instance.tempsReussite >= 0f;
     public static bool Termine => instance != null && instance.termine;
     public static string TexteBanniere => instance != null && instance.banniere != null ? instance.banniere.text : null;
+    /// <summary>Vrai quand le bouton « Passer ce défi » est proposé.</summary>
+    public static bool PasserPropose => instance != null && instance.boutonPasser != null && instance.boutonPasser.gameObject.activeSelf;
+
+    /// <summary>Pour les tests : fait comme si le défi durait déjà depuis ce nombre de secondes.</summary>
+    public static void SimulerAttente(float secondes) { if (instance != null) instance.tempsDebutDefi = Time.time - secondes; }
 
     /// <summary>Défis déjà réussis (gardés dans le casque d'une séance à l'autre).</summary>
     public static int Reussis
@@ -118,13 +127,31 @@ public class Defis : MonoBehaviour
         instance.tempsReussite = -1f;
         instance.termine = false;
         if (instance.banniere != null) instance.banniere.gameObject.SetActive(false);
+        if (instance.boutonPasser != null) instance.boutonPasser.gameObject.SetActive(false);
+    }
+
+    /// <summary>Passe au défi suivant sans le valider (bouton « Passer ce défi »).</summary>
+    public static void Passer()
+    {
+        if (!Actif || instance.termine || Reussi) return;
+        Debug.Log($"[Defis] Défi {instance.indexCourant + 1} passé.");
+        if (instance.indexCourant < Liste.Length - 1) instance.Lancer(instance.indexCourant + 1);
+        else
+        {
+            instance.termine = true;
+            if (instance.boutonPasser != null) instance.boutonPasser.gameObject.SetActive(false);
+            instance.AfficherBanniere($"<color=#7CFC8A>Fin des défis : {NombreReussis}/{Liste.Length} réussis.</color> Menu puis Défis pour reprendre ceux qui manquent.");
+        }
     }
 
     void Lancer(int index)
     {
         indexCourant = index;
         tempsReussite = -1f;
+        tempsDebutDefi = Time.time;
+        aideAffichee = false;
         termine = false;
+        if (boutonPasser != null) boutonPasser.gameObject.SetActive(false);
         if (atomManager == null) atomManager = FindObjectOfType<AtomManager>();
         if (covalent == null) covalent = FindObjectOfType<CovalentBondSystem>();
         if (ionique == null) ionique = FindObjectOfType<IonBondSystem>();
@@ -175,7 +202,10 @@ public class Defis : MonoBehaviour
         if (tempsReussite < 0f)
         {
             if (menu != null && menu.EnPause) return;   // menu ouvert : on attend
+            if (!aideAffichee && Time.time - tempsDebutDefi > DelaiAide) AfficherAide();
+            if (boutonPasser != null && boutonPasser.gameObject.activeSelf) PlacerBoutonPasser();
             if (!Atteint(Liste[indexCourant])) return;
+            if (boutonPasser != null) boutonPasser.gameObject.SetActive(false);
             tempsReussite = Time.time;
             Reussis |= 1 << indexCourant;
             Vector3 ici = atomManager != null && atomManager.SpawnPoint != null ? atomManager.SpawnPoint.position : transform.position;
@@ -202,6 +232,50 @@ public class Defis : MonoBehaviour
             return;
         }
         Lancer(indexCourant + 1);
+    }
+
+    // ---------- Aide : 2e indice et bouton « Passer ce défi » ----------
+
+    void AfficherAide()
+    {
+        aideAffichee = true;
+        var d = Liste[indexCourant];
+        AfficherBanniere($"<color=#FFC857>Défi {indexCourant + 1}/{Liste.Length}</color>  {d.objectif}\n<size=70%><color=#9FB0C8>Indice : {AtomesNecessaires(d)}</color></size>");
+        if (boutonPasser == null)
+        {
+            boutonPasser = EtiquetteChimie.Creer("BoutonPasserDefi");
+            boutonPasser.fontSize = 0.45f;
+            boutonPasser.text = "<color=#FFC857>Passer ce défi »</color>";
+            boutonPasser.rectTransform.sizeDelta = new Vector2(0.7f, 0.12f);
+            var col = boutonPasser.gameObject.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.7f, 0.12f, 0.02f);
+            col.center = new Vector3(0f, 0.06f, 0f);
+            var bouton = boutonPasser.gameObject.AddComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>();
+            bouton.selectEntered.AddListener(_ => Passer());
+        }
+        boutonPasser.gameObject.SetActive(true);
+        PlacerBoutonPasser();
+    }
+
+    void PlacerBoutonPasser()
+    {
+        if (banniere == null || boutonPasser == null) return;
+        boutonPasser.transform.position = banniere.transform.position + Vector3.down * 0.22f;
+        boutonPasser.transform.rotation = banniere.transform.rotation;
+    }
+
+    /// <summary>2e indice : de quels atomes a-t-on besoin ? (ex. « il te faut 2 atomes H et 1 atome O »)</summary>
+    static string AtomesNecessaires(Defi d)
+    {
+        if (d.formule == null) return "construis deux molécules d'eau (en tout 2 O et 4 H), puis approche-les.";
+        var compte = new System.Collections.Generic.List<string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(d.formule, @"([A-Z][a-z]?)(\d*)"))
+        {
+            int n = m.Groups[2].Value.Length > 0 ? int.Parse(m.Groups[2].Value) : 1;
+            compte.Add($"{n} atome{(n > 1 ? "s" : "")} {m.Groups[1].Value}");
+        }
+        string liste = compte.Count > 1 ? string.Join(", ", compte.Take(compte.Count - 1)) + " et " + compte.Last() : compte[0];
+        return $"il te faut {liste}." + (d.type == MenuManager.EBondType.Ionic ? " Approche chaque atome du métal." : "");
     }
 
     bool Atteint(Defi d)

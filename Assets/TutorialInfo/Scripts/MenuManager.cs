@@ -158,6 +158,55 @@ public class MenuManager : MonoBehaviour
         return c;
     }
 
+    // ---------- Clignotement selon les atomes posés ----------
+    // En mode liaison, après le premier atome, seules les cases de ses partenaires possibles clignotent
+    // (ionique : après Na, les ions qui acceptent un électron ; après Cl, ceux qui en cèdent).
+    // Quand plus aucun atome ne peut se lier, tout reclignote pour commencer un nouveau composé.
+
+    HashSet<int> clignotementActuel;
+    float prochainControle;
+
+    void Update()
+    {
+        if (Time.time < prochainControle) return;
+        prochainControle = Time.time + 0.4f;
+        if (currentMode != EAppMode.Bonding_AtomSelection || enPause || Defis.Actif || currentBondType == EBondType.Hydrogen
+            || atomManager == null || BondCompatibilityManager.Instance == null) return;
+
+        var compat = BondCompatibilityManager.Instance;
+        var type = currentBondType == EBondType.Covalent ? BondSelectionUI.BondType.Simple : ConvertirTypeLiaison(currentBondType);
+        var compatibles = new HashSet<int>(ElementsChimiques.Tous.Where(e => compat.IsCompatible(e.Symbole, type)).Select(e => e.Z));
+
+        var voulus = new HashSet<int>();
+        bool unAtomeLibre = false;
+        foreach (var atome in atomManager.GetActiveAtoms().Where(a => a != null))
+        {
+            var clic = atome.GetComponent<AtomClickable>();
+            var e = clic != null ? ElementsChimiques.Trouver(clic.elementName) : null;
+            if (e == null) continue;
+            var cov = atome.GetComponent<AtomController>();
+            var ion = atome.GetComponent<IonAtomController>();
+            bool libre = currentBondType == EBondType.Covalent ? cov != null && cov.liaisonsActives < cov.valence
+                                                                : ion != null && (ion.PeutDonner || ion.PeutRecevoir);
+            if (!libre) continue;
+            unAtomeLibre = true;
+            var (covalents, ioniques) = FicheElement.Partenaires(e);
+            foreach (var p in currentBondType == EBondType.Covalent ? covalents : ioniques)
+            {
+                // un partenaire doit aussi pouvoir prendre ce qui manque : cation si l'atome reçoit, anion s'il cède
+                if (currentBondType == EBondType.Ionic && ion != null && (ion.PeutDonner ? p.Cation : !p.Cation)) continue;
+                if (compatibles.Contains(p.Z)) voulus.Add(p.Z);
+            }
+        }
+        if (!unAtomeLibre || voulus.Count == 0) voulus = compatibles;
+        if (clignotementActuel != null && clignotementActuel.SetEquals(voulus)) return;
+        clignotementActuel = voulus;
+        compat.HighlightElements(voulus.Select(z => ElementsChimiques.ParZ(z).Symbole));
+    }
+
+    /// <summary>Éléments dont les cases clignotent en ce moment (numéros atomiques) — pour les tests.</summary>
+    public IReadOnlyCollection<int> ClignotementActuel => clignotementActuel;
+
     void LateUpdate()
     {
         if (clicsEnAttente.Count == 0) return;
@@ -227,6 +276,11 @@ public class MenuManager : MonoBehaviour
         // La fiche d'identité n'existe qu'en mode visualisation
         if (newMode != EAppMode.AtomVisualization) FicheElement.Masquer();
         ExplicationLiaison.Masquer();
+
+        // Corbeille : seulement en mode liaison (et en défi)
+        if (newMode == EAppMode.Bonding_AtomSelection && atomManager != null) Corbeille.Montrer(atomManager.SpawnPoint);
+        else Corbeille.Masquer();
+        clignotementActuel = null;
 
         // Gérer l'état des scripts en fonction du mode
         // (Exemple : activer/désactiver l'interactivité du tableau périodique)

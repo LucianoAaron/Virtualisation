@@ -55,7 +55,7 @@ public class IonBondSystem : MonoBehaviour
     {
         public IonAtomController cation;           // Ion positif
         public IonAtomController anion;            // Ion négatif
-        public GameObject liaisonVisuelle;        // LineRenderer en pointillés
+        public GameObject liaisonVisuelle;        // points jaunes qui pulsent entre les deux ions
         public float forceElectrostatique;        // Force de la liaison
         public bool estActive = false;
         public Coroutine animationPulsation;
@@ -532,54 +532,58 @@ public class IonBondSystem : MonoBehaviour
         }
     }
 
+    // Liaison ionique en pointillés jaunes qui pulsent : ce n'est pas un partage d'électrons (bâtons de la covalente),
+    // mais une attraction entre deux ions de charges opposées. (Avant : un trait continu.)
+    const int PointsLiaisonIonique = 8;
+    static Material materiauPointsIoniques;
+
     void CreerLiaisonElectrostatiqueVisuelle(LiaisonIonique liaison)
     {
         GameObject liaisonObj = new GameObject($"LiaisonIonique_{liaison.cation.elementSymbol}_{liaison.anion.elementSymbol}");
-        LineRenderer ligne = liaisonObj.AddComponent<LineRenderer>();
-        
-        // Configuration de la ligne
-        ligne.material = materiauLiaisonIonique;
-        ligne.startWidth = epaisseurLiaisonIonique;
-        ligne.endWidth = epaisseurLiaisonIonique;
-        ligne.endColor = couleurLiaisonIonique;
-        ligne.positionCount = 2;
-        
-        // Propriétés spéciales pour liaison ionique (pointillés via shader ou texture)
-        ligne.textureMode = LineTextureMode.Tile;
-        
+        if (materiauPointsIoniques == null)
+        {
+            var lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var jaune = new Color(1f, 0.85f, 0.2f);
+            materiauPointsIoniques = new Material(lit) { color = jaune };
+            if (materiauPointsIoniques.HasProperty("_BaseColor")) materiauPointsIoniques.SetColor("_BaseColor", jaune);
+        }
+        for (int i = 0; i < PointsLiaisonIonique; i++)
+        {
+            var point = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            point.name = "PointLiaisonIonique";
+            Destroy(point.GetComponent<Collider>());
+            var rendu = point.GetComponent<Renderer>();
+            rendu.sharedMaterial = materiauPointsIoniques;
+            rendu.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            point.transform.SetParent(liaisonObj.transform, false);
+            point.transform.localScale = Vector3.one * 0.026f;
+        }
+
         liaison.liaisonVisuelle = liaisonObj;
         liaison.estActive = true;
-        
+        MettreAJourLiaisonVisuelle(liaison);
+
         // Démarrer animation de pulsation
-        liaison.animationPulsation = StartCoroutine(AnimerPulsationLiaison(ligne));
+        liaison.animationPulsation = StartCoroutine(AnimerPulsationLiaison(liaisonObj.transform));
     }
 
-    IEnumerator AnimerPulsationLiaison(LineRenderer ligne)
+    IEnumerator AnimerPulsationLiaison(Transform points)
     {
-        Color couleurOriginale = ligne.endColor;
-        float intensiteOriginale = ligne.widthMultiplier;
-        
-        while (ligne != null)
+        while (points != null)
         {
-            float pulsation = Mathf.Sin(Time.time * 3f) * intensitePulsation + 1f;
-            
-            ligne.endColor = couleurOriginale * pulsation;
-            ligne.widthMultiplier = intensiteOriginale * (0.8f + pulsation * 0.2f);
-            
+            float pulsation = 1f + Mathf.Sin(Time.time * 4f) * 0.25f;
+            foreach (Transform p in points) p.localScale = Vector3.one * 0.026f * pulsation;
             yield return null;
         }
     }
 
     void MettreAJourLiaisonVisuelle(LiaisonIonique liaison)
     {
-        if (liaison.liaisonVisuelle == null) return;
-        
-        LineRenderer ligne = liaison.liaisonVisuelle.GetComponent<LineRenderer>();
-        if (ligne != null)
-        {
-            ligne.SetPosition(0, liaison.cation.GetNoyauPosition());
-            ligne.SetPosition(1, liaison.anion.GetNoyauPosition());
-        }
+        if (liaison.liaisonVisuelle == null || liaison.cation == null || liaison.anion == null) return;
+        Vector3 a = liaison.cation.GetNoyauPosition(), b = liaison.anion.GetNoyauPosition();
+        int i = 0, n = liaison.liaisonVisuelle.transform.childCount;
+        foreach (Transform p in liaison.liaisonVisuelle.transform)
+            p.position = Vector3.Lerp(a, b, 0.15f + 0.7f * i++ / Mathf.Max(1, n - 1));   // la surface des atomes reste libre
     }
 
     void AppliquerForceElectrostatique(LiaisonIonique liaison, float distance)

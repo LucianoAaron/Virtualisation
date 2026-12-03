@@ -1,0 +1,77 @@
+using TMPro;
+using UnityEngine;
+
+/// <summary>
+/// Petit indicateur sous un atome, en mode liaison : ce qu'il peut encore faire.
+///  covalente : « 2 liaisons possibles », puis « complet » ;
+///  ionique : « peut céder 1 e⁻ », « peut recevoir 2 e⁻ », « ion stable ».
+/// Ajouté par AtomeVR quand l'atome reçoit son script de chimie.
+/// </summary>
+public class IndicateurValence : MonoBehaviour
+{
+    const float Taille = 0.3f;     // ≈ 3 cm de hauteur de ligne
+    const float Ecart = 0.04f;     // m sous l'atome
+
+    TextMeshPro texte;
+    AtomController covalent;
+    IonAtomController ionique;
+    AtomeVR vr;
+    ElementChimique element;
+
+    /// <summary>Texte affiché (pour les tests).</summary>
+    public string Texte => texte != null && texte.gameObject.activeSelf ? texte.text : null;
+
+    void Start()
+    {
+        vr = GetComponent<AtomeVR>();
+        var clic = GetComponent<AtomClickable>();
+        element = ElementsChimiques.Trouver(clic != null ? clic.elementName : name);
+        texte = EtiquetteChimie.Creer("IndicateurValence");
+        texte.fontSize = Taille;
+        texte.alignment = TextAlignmentOptions.Top;
+        texte.rectTransform.pivot = new Vector2(0.5f, 1f);
+    }
+
+    void LateUpdate()
+    {
+        if (texte == null) return;
+        if (covalent == null) covalent = GetComponent<AtomController>();
+        if (ionique == null) ionique = GetComponent<IonAtomController>();
+
+        string t = Calculer();
+        if (t == null) { if (texte.gameObject.activeSelf) texte.gameObject.SetActive(false); return; }
+        if (!texte.gameObject.activeSelf) texte.gameObject.SetActive(true);
+        if (texte.text != t) texte.text = t;
+
+        float rayon = vr != null ? vr.RayonVisuel : 0.12f;
+        texte.transform.position = transform.position + Vector3.down * (rayon + Ecart);
+        EtiquetteChimie.TournerVersJoueur(texte.transform);
+    }
+
+    string Calculer()
+    {
+        if (covalent != null && covalent.enabled)
+        {
+            int libres = Mathf.Max(0, covalent.valence - covalent.liaisonsActives);
+            return libres > 0
+                ? $"<color=#FFC857>{libres} liaison{(libres > 1 ? "s" : "")} possible{(libres > 1 ? "s" : "")}</color>"
+                : "<color=#7CFC8A>complet</color>";
+        }
+        if (ionique != null && ionique.enabled)
+        {
+            int q = ionique.chargeFormelle;
+            string ion = element != null ? element.Symbole + ElementsChimiques.ExposantCharge(q) : "";
+            if (ionique.PeutDonner)
+                return $"<color=#FFC857>{(q != 0 ? ion + " · " : "")}peut céder {ionique.ChargeMax - q} e<sup>-</sup></color>";
+            if (ionique.PeutRecevoir)
+                return $"<color=#FFC857>{(q != 0 ? ion + " · " : "")}peut recevoir {q - ionique.ChargeMin} e<sup>-</sup></color>";
+            return q != 0 ? $"<color=#7CFC8A>{ion} · ion stable</color>" : null;
+        }
+        return null;
+    }
+
+    void OnDestroy()
+    {
+        if (texte != null) Destroy(texte.gameObject);
+    }
+}
