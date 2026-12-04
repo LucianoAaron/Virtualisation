@@ -412,9 +412,9 @@ public static class TestChantiersChimie
                 $"indicateurs : O seul « {Plat(ind0)} », puis O « {Plat(indO)} », H « {Plat(indH)} »");
 
             // Corbeille : on y lâche H, la liaison se défait
-            Verifier(Corbeille.Visible, $"corbeille visible en mode liaison (en {Corbeille.Position:F2})");
+            Verifier(Corbeille.Visible && Corbeille.Position.y + 0.225f < 0.6f, $"corbeille posée au sol, ouverture sous 60 cm (centre en {Corbeille.Position:F2})");
             Apercu("corbeille", Corbeille.Position, 1.6f);
-            Tenir(h, Corbeille.Position + Vector3.up * 0.1f); Lacher(h);
+            Tenir(h, Corbeille.Position + Vector3.up * (0.225f + 0.3f)); Lacher(h);   // lâché 30 cm au-dessus de l'ouverture
             yield return 0.6f;
             string indO2 = o.GetComponent<IndicateurValence>()?.Texte ?? "";
             Verifier(h == null && am.GetActiveAtomCount() == 1 && Cov(o).liaisonsActives == 0 && indO2.Contains("2 liaisons possibles"),

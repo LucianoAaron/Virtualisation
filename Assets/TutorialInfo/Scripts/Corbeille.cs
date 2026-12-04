@@ -5,13 +5,14 @@ using UnityEngine;
 /// <summary>
 /// Corbeille du mode liaison : on y lâche un atome dont on ne veut plus, il disparaît (ses liaisons se défont).
 /// Visible seulement en mode liaison (et en défi), à côté de la zone où apparaissent les atomes,
-/// à hauteur de la taille, à un endroit libre de tout meuble.
+/// posée au sol comme une vraie poubelle, à un endroit libre de tout meuble.
 /// </summary>
 public class Corbeille : MonoBehaviour
 {
     const float Rayon = 0.22f;       // m
-    const float Hauteur = 0.35f;
-    const float HauteurPose = 0.95f; // m : centre de la corbeille au-dessus du sol (à portée de main)
+    const float Hauteur = 0.45f;     // m : corbeille posée au sol, ouverture à 45 cm
+    const float HauteurPose = Hauteur / 2f; // m : centre de la corbeille au-dessus du sol
+    const float MargeLacher = 0.35f; // m : on peut lâcher l'atome jusqu'à 35 cm au-dessus de l'ouverture
 
     static Corbeille instance;
     Transform cuve;
@@ -39,7 +40,7 @@ public class Corbeille : MonoBehaviour
         if (!Visible) return false;
         Vector3 c = instance.transform.position;
         Vector2 horizontal = new Vector2(p.x - c.x, p.z - c.z);
-        return horizontal.magnitude < Rayon + 0.08f && p.y > c.y - Hauteur / 2f - 0.05f && p.y < c.y + Hauteur / 2f + 0.25f;
+        return horizontal.magnitude < Rayon + 0.08f && p.y > c.y - Hauteur / 2f - 0.05f && p.y < c.y + Hauteur / 2f + MargeLacher;
     }
 
     /// <summary>Jette l'atome : il est retiré de la scène (les systèmes de liaison défont ses liaisons).</summary>
@@ -76,23 +77,6 @@ public class Corbeille : MonoBehaviour
         ouverture.SetParent(go.transform, false);
         ouverture.localScale = new Vector3(Rayon * 1.8f, 0.005f, Rayon * 1.8f);
         ouverture.localPosition = Vector3.up * (Hauteur / 2f + 0.002f);
-
-        // Pied jusqu'au sol : la corbeille ne flotte pas
-        var pied = GameObject.CreatePrimitive(PrimitiveType.Cylinder).transform;
-        pied.name = "Pied";
-        DestroyImmediate(pied.GetComponent<Collider>());
-        pied.GetComponent<Renderer>().sharedMaterial = fond;
-        pied.SetParent(go.transform, false);
-        float hauteurPied = HauteurPose - Hauteur / 2f;
-        pied.localScale = new Vector3(0.05f, hauteurPied / 2f, 0.05f);
-        pied.localPosition = Vector3.down * (Hauteur / 2f + hauteurPied / 2f);
-        var socle = GameObject.CreatePrimitive(PrimitiveType.Cylinder).transform;
-        socle.name = "Socle";
-        DestroyImmediate(socle.GetComponent<Collider>());
-        socle.GetComponent<Renderer>().sharedMaterial = fond;
-        socle.SetParent(go.transform, false);
-        socle.localScale = new Vector3(Rayon * 1.6f, 0.01f, Rayon * 1.6f);
-        socle.localPosition = Vector3.down * (HauteurPose - 0.01f);
 
         var etiquette = EtiquetteChimie.Creer("EtiquetteCorbeille");
         etiquette.fontSize = 0.4f;
