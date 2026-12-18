@@ -114,6 +114,22 @@ public static class TestMenuLiaison
             yield return 5;
         }
 
+        // ---- Réactions : par le bouton du menu principal
+        {
+            if (!Racine("MainMenu").activeSelf) { MenuManager.Instance.ToggleMenuVisibility(); yield return 5; }
+            Etat("avant « Réactions »");
+            gestionnaire.SelectEnter((IXRSelectInteractor)rayon, Bouton("Réactions"));
+            yield return 2;
+            if (rayon.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)rayon, rayon.firstInteractableSelected);
+            yield return 30;
+            Etat($"  0,5 s après « Réactions » (type {MenuManager.Instance.GetCurrentBondType()})");
+            if (MenuManager.Instance.GetCurrentBondType() != MenuManager.EBondType.Reaction || !ReactionsChimiques.ModeActif ||
+                Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf)
+            { echecs++; log.AppendLine("  ÉCHEC : le bouton Réactions doit lancer le mode Réactions et fermer les menus"); }
+            MenuManager.Instance.OnQuitterClicked();
+            yield return 5;
+        }
+
         // ---- Défis : par le bouton, en partant du menu principal, puis après être passé par le sous-menu
         foreach (string chemin in new[] { "menu principal", "après le sous-menu" })
         {

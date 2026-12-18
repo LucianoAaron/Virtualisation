@@ -270,8 +270,11 @@ public class IonBondSystem : MonoBehaviour
                 {
                     // Le joueur colle deux atomes qui ne peuvent pas se lier : on explique pourquoi (une fois par rapprochement)
                     if (refusSignales.Add(paire))
-                        ExplicationLiaison.Afficher(ExplicationsChimie.IoniqueImpossible(atome1, atome2),
-                            (atome1.GetNoyauPosition() + atome2.GetNoyauPosition()) * 0.5f);
+                    {
+                        Vector3 milieu = (atome1.GetNoyauPosition() + atome2.GetNoyauPosition()) * 0.5f;
+                        ExplicationLiaison.Afficher(ExplicationsChimie.IoniqueImpossible(atome1, atome2), milieu);
+                        RetourSensoriel.Jouer(RetourSensoriel.Evenement.Refus, milieu, atome1.gameObject, atome2.gameObject);
+                    }
                 }
                 if (distance > distanceAttraction) refusSignales.Remove(paire);
             }

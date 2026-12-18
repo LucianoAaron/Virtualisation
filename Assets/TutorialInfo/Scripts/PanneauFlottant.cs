@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEngine;
@@ -173,21 +174,100 @@ public class PanneauFlottant : MonoBehaviour
         DernierRecouvrement = meilleurRecouvrement;
     }
 
+    /// <summary>Nombre de zones à garder visibles (atomes, emplacements…) que le panneau cache après le dernier placement.</summary>
+    public float DernieresZonesCachees { get; private set; }
+
     /// <summary>
-    /// Place le panneau comme une tablette : à environ 1,3 m des yeux, un peu plus bas, sur le côté de la direction
-    /// du sujet (qui reste visible) — lisible même quand ce qu'il décrit est à plus de 2 m.
+    /// Place le panneau comme une tablette, à environ 1,3 m des yeux — lisible même quand ce qu'il décrit est à plus
+    /// de 2 m. Essaie plusieurs directions (de face, puis de plus en plus sur le côté) et plusieurs hauteurs, écarte
+    /// celles qui traversent un mur, et garde celle qui ne cache, vu des yeux du joueur, ni le sujet, ni les zones
+    /// à protéger (atomes, emplacements où ils apparaissent…), ni le tableau périodique ; puis la plus proche du regard.
     /// </summary>
-    public void PlacerPresDuJoueur(Vector3 sujet)
+    public void PlacerPresDuJoueur(Vector3 sujet, IReadOnlyList<(Vector3 centre, float rayon, float poids)> aProteger = null)
     {
         var cam = Camera.main;
         if (cam == null) { Placer(sujet, 0.45f); return; }
         Vector3 oeil = cam.transform.position;
-        Vector3 dir = sujet - oeil;
-        dir.y = 0f;
-        float distance = dir.magnitude;
+        Vector3 vers = sujet - oeil;
+        vers.y = 0f;
+        float distance = vers.magnitude;
         if (distance < 1e-3f) { Placer(sujet, 0.45f); return; }
-        Vector3 point = oeil + dir / distance * Mathf.Min(1.3f, distance * 0.7f) + Vector3.down * 0.3f;
-        Placer(point, 0.15f);
+        vers /= distance;
+        float d = Mathf.Clamp(distance * 0.7f, 0.9f, 1.3f);   // distance de lecture
+
+        var zones = new List<(Vector3 centre, float rayon, float poids)> { (sujet, 0.2f, 1f) };
+        if (aProteger != null) zones.AddRange(aProteger);
+        float l = largeur * Echelle, h = Hauteur * Echelle;
+        Bounds? tableau = EmpriseTableau();
+
+        float meilleurScore = float.MaxValue, meilleurRecouvrement = 0f;
+        float meilleuresCachees = 0f;
+        int bloques = 0;
+        Vector3 meilleurePos = oeil + vers * d + Vector3.down * 0.3f;
+        Quaternion meilleureRot = Quaternion.LookRotation(vers, Vector3.up);
+        foreach (float angle in new[] { 0f, -15f, 15f, -25f, 25f, -35f, 35f, -45f, 45f, -55f, 55f, -65f, 65f })
+            foreach (float dy in new[] { -0.3f, -0.15f, 0f, 0.15f, 0.3f, -0.45f })
+            {
+                Vector3 dir = Quaternion.AngleAxis(angle, Vector3.up) * vers;
+                Vector3 pos = oeil + dir * d;
+                pos.y = Mathf.Max(oeil.y + dy, HauteurMinBas + h / 2f);
+                var rot = Quaternion.LookRotation(dir, Vector3.up);
+                if (Physics.CheckBox(pos, new Vector3(l / 2f, h / 2f, 0.02f), rot, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    bloques++;
+                    continue;   // dans un mur ou un meuble
+                }
+
+                float cachees = ZonesCachees(oeil, pos, rot, zones);
+                float recouvrement = tableau.HasValue ? Recouvrement(oeil, vers, pos, rot, tableau.Value) : 0f;
+                // On préfère : rien d'important caché, puis le tableau libre, puis près du regard (au-delà de 40°, il
+                // faudrait tourner la tête pour le trouver) et un peu sous les yeux.
+                float a = Mathf.Abs(angle);
+                float score = cachees * 10f + recouvrement * 3f + a / 30f + Mathf.Max(0f, a - 40f) / 5f + Mathf.Abs(dy + 0.15f) * 1.5f;
+                if (score < meilleurScore)
+                {
+                    meilleurScore = score; meilleurRecouvrement = recouvrement; meilleuresCachees = cachees;
+                    meilleurePos = pos; meilleureRot = rot;
+                }
+            }
+
+        transform.SetPositionAndRotation(meilleurePos, meilleureRot);
+        DernierRecouvrement = meilleurRecouvrement;
+        DernieresZonesCachees = meilleuresCachees;
+        if (meilleuresCachees >= 1f)
+            Debug.Log($"[PanneauFlottant] {name} : aucune place ne laisse tout visible ({meilleuresCachees:0.#} zone(s) cachée(s), " +
+                      $"{bloques} emplacements dans un mur ou un meuble, panneau {l:0.00} × {h:0.00} m)");
+    }
+
+    /// <summary>Recompte, pour la position actuelle du panneau, les zones importantes (poids 1) qu'il cache vu de la caméra (pour les tests).</summary>
+    public int CompterZonesCachees(IEnumerable<(Vector3 centre, float rayon, float poids)> zones)
+    {
+        var cam = Camera.main;
+        return cam == null ? 0 : Mathf.FloorToInt(ZonesCachees(cam.transform.position, transform.position, transform.rotation, zones.Where(z => z.poids >= 1f)) + 0.01f);
+    }
+
+    /// <summary>
+    /// Zones (sphères) situées derrière le panneau et dont la silhouette, vue de l'œil, touche le panneau.
+    /// Le panneau est projeté sur son propre plan ; chaque zone aussi, avec son rayon ramené à cette distance.
+    /// Renvoie la somme de leurs poids (1 : un atome, un bouton… ; moins : un emplacement qui servira plus tard).
+    /// </summary>
+    float ZonesCachees(Vector3 oeil, Vector3 pos, Quaternion rot, IEnumerable<(Vector3 centre, float rayon, float poids)> zones)
+    {
+        Vector3 normale = rot * Vector3.forward, droite = rot * Vector3.right, haut = rot * Vector3.up;
+        float l = largeur * Echelle / 2f, h = Hauteur * Echelle / 2f;
+        float distPlan = Vector3.Dot(pos - oeil, normale);
+        if (distPlan <= 0.05f) return 0;
+        float n = 0f;
+        foreach (var (centre, rayon, poids) in zones)
+        {
+            float profondeur = Vector3.Dot(centre - oeil, normale);
+            if (profondeur <= distPlan) continue;   // devant le panneau : visible
+            Vector3 surPlan = oeil + (centre - oeil) * (distPlan / profondeur) - pos;
+            float r = rayon * distPlan / profondeur;
+            float x = Vector3.Dot(surPlan, droite), y = Vector3.Dot(surPlan, haut);
+            if (Mathf.Abs(x) < l + r && Mathf.Abs(y) < h + r) n += poids;
+        }
+        return n;
     }
 
     /// <summary>Emprise des cases du tableau périodique (calculée une fois).</summary>

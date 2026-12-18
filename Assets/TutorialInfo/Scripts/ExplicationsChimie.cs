@@ -183,6 +183,9 @@ public static class ExplicationsChimie
                (e.Symbole == "B" ? "(exception : le bore se contente de 6 électrons)." : ".");
     }
 
+    /// <summary>Énergie moyenne de la liaison (kJ/mol), null si absente de la table.</summary>
+    public static int? EnergieLiaison(ElementChimique a, ElementChimique b, int ordre) => Energie(a, b, ordre);
+
     static int? Energie(ElementChimique a, ElementChimique b, int ordre)
     {
         string sep = ordre >= 3 ? "#" : ordre == 2 ? "=" : "-";
@@ -292,6 +295,44 @@ public static class ExplicationsChimie
         };
     }
 
+    /// <summary>
+    /// Deux atomes collés en mode covalent qui ne peuvent pas se lier : celui (ou ceux) qui n'a plus d'électron à partager,
+    /// et pourquoi. moleculeX / moleculeY : formule de leur molécule si elle est complète (sinon null).
+    /// </summary>
+    public static Explication CovalenteImpossible(ElementChimique a, int valenceA, int liaisonsA, string moleculeA,
+                                                  ElementChimique b, int valenceB, int liaisonsB, string moleculeB)
+    {
+        string Raison(ElementChimique e, int valence, int liaisons, string molecule)
+        {
+            if (valence <= 0)
+                return $"{e.Symbole} ({e.Nom.ToLowerInvariant()}) est un gaz noble : sa couche externe est déjà pleine, il ne partage aucun électron.";
+            string atome = "un atome " + De(e.Nom.ToLowerInvariant());
+            string texte = $"{e.Symbole} a déjà {liaisons} liaison{S(liaisons)} : c'est son maximum, {atome} ne partage " +
+                           (valence == 1 ? "qu'un électron" : $"que {valence} électrons") + ". Sa couche externe est complète.";
+            if (molecule != null) texte += $"\nLa molécule {molecule} est complète : elle ne forme plus de liaison covalente.";
+            return texte;
+        }
+        bool saturéA = valenceA - liaisonsA <= 0, saturéB = valenceB - liaisonsB <= 0;
+        string corps = string.Format(Titre, "Pourquoi ?");
+        if (saturéA) corps += Raison(a, valenceA, liaisonsA, moleculeA) + "\n";
+        if (saturéB && !(a == b && saturéA && moleculeA == moleculeB && liaisonsA == liaisonsB)) corps += Raison(b, valenceB, liaisonsB, moleculeB) + "\n";
+        corps += "Une liaison covalente demande que <b>chacun</b> des deux atomes ait encore un électron célibataire à mettre en commun.\n\n" +
+                 string.Format(Titre, "Que faire ?") +
+                 "Approche un atome qui a encore de la place (son étiquette dit « incomplète »), ou ajoute-en un depuis le tableau. " +
+                 "Pour défaire une liaison, écarte franchement ses deux atomes.";
+        return new Explication
+        {
+            type = "impossible", couleur = CouleurImpossible,
+            grand = $"{a.Symbole} × {b.Symbole}",
+            titre = "Pas de liaison",
+            sousTitre = $"{a.Nom} et {b.Nom}",
+            corps = corps,
+        };
+    }
+
+    /// <summary>« d'hydrogène », « de carbone ».</summary>
+    static string De(string nom) => "aeiouyhéèêâîô".IndexOf(char.ToLowerInvariant(nom.Length > 0 ? nom[0] : 'x')) >= 0 ? "d'" + nom : "de " + nom;
+
     static ElementChimique Element(IonAtomController ion) =>
         ElementsChimiques.Trouver(ion.elementName) ?? ElementsChimiques.Trouver(ion.elementSymbol);
 
@@ -368,8 +409,8 @@ public static class ExplicationsChimie
         titre = $"Défi {numero}",
         sousTitre = "mode Défis",
         corps = string.Format(Titre, "Objectif") + objectif + "\n\n" +
-                string.Format(Titre, "Comment faire") + consigne + " Seules les cases utiles clignotent sur le tableau (" +
-                string.Join(", ", elements) + ").\n\n" +
+                string.Format(Titre, "Comment faire") + consigne +
+                (elements.Length > 0 ? " Seules les cases utiles clignotent sur le tableau (" + string.Join(", ", elements) + ")." : "") + "\n\n" +
                 string.Format(Titre, "Indice") + indice + "\n\n" +
                 "<color=#9FB0C8>Le jeu vérifie tout seul : dès que c'est réussi, tu passes au défi suivant. " +
                 "Bouton Menu : pause.</color>",
@@ -382,22 +423,113 @@ public static class ExplicationsChimie
         grand = $"{reussis}/{total}",
         titre = "Tous les défis réussis !",
         sousTitre = "mode Défis",
-        corps = "Tu as formé des molécules (liaisons covalentes simples, doubles et triples), des composés ioniques " +
-                "et une liaison hydrogène entre deux molécules.\n\n" +
+        corps = "Tu as formé des molécules (liaisons covalentes simples, doubles et triples), des composés ioniques, " +
+                "une liaison hydrogène entre deux molécules, et réalisé des réactions chimiques.\n\n" +
                 "Pour recommencer : Menu, puis Défis. Pour explorer librement : Menu, puis Réaliser liaison.",
     };
 
-    /// <summary>Panneau affiché quand le bouton Menu met l'activité en pause.</summary>
-    public static Explication Pause(string activite) => new Explication
+    // ---------------------------------------------------------------- réactions
+
+    /// <summary>
+    /// Bilan d'énergie d'une réaction : total des liaisons cassées et formées (kJ/mol) et détail, ex. « 2 × H–H (436) + 1 × O=O (498) ».
+    /// Une énergie non nulle dans la liste remplace celle de la table (ex. C=O dans CO₂ : 799).
+    /// </summary>
+    public static (int casser, int former, string detailCasser, string detailFormer) BilanEnergie(
+        IEnumerable<(ElementChimique a, ElementChimique b, int ordre, int energie)> cassees,
+        IEnumerable<(ElementChimique a, ElementChimique b, int ordre, int energie)> formees)
     {
-        type = "pause", couleur = new Color(0.62f, 0.70f, 0.80f),
-        grand = "II",
-        titre = "Activité en pause",
-        sousTitre = activite,
-        corps = "Rien n'a été effacé : tes atomes et tes molécules t'attendent.\n\n" +
-                string.Format(Titre, "Reprendre") + "Appuie de nouveau sur le bouton Menu, ou choisis la même activité.\n\n" +
-                string.Format(Titre, "Changer d'activité") + "Choisis-en une autre dans le menu : les atomes actuels seront effacés.\n\n" +
-                string.Format(Titre, "Tout effacer") + "Quitter.",
+        (int total, string detail) Somme(IEnumerable<(ElementChimique a, ElementChimique b, int ordre, int energie)> liaisons)
+        {
+            var groupes = liaisons
+                .Select(l => (nom: NomLiaison(l.a, l.b, l.ordre), e: l.energie > 0 ? l.energie : Energie(l.a, l.b, l.ordre) ?? 0))
+                .GroupBy(x => (x.nom, x.e)).Select(g => (g.Key.nom, g.Key.e, n: g.Count())).ToList();
+            return (groupes.Sum(g => g.n * g.e), string.Join(" + ", groupes.Select(g => $"{g.n} × {g.nom} ({g.e})")));
+        }
+        var c = Somme(cassees);
+        var f = Somme(formees);
+        return (c.total, f.total, c.detail, f.detail);
+    }
+
+    static string NomLiaison(ElementChimique a, ElementChimique b, int ordre)
+    {
+        string trait = ordre >= 3 ? "≡" : ordre == 2 ? "=" : "–";
+        // H toujours en second (O–H, N–H, C–H), sinon dans l'ordre de la formule
+        var paire = new[] { a.Symbole, b.Symbole }.OrderBy(s => s == "H" ? 1 : 0).ThenBy(s => s, System.StringComparer.Ordinal).ToArray();
+        return paire[0] + trait + paire[1];
+    }
+
+    /// <summary>Après une réaction : ce qui s'est passé, conservation des atomes, bilan d'énergie, dans la vie.</summary>
+    public static Explication Reaction(string nom, string equation, string anecdote, string detailCasser, int casser,
+                                       string detailFormer, int former, Dictionary<string, int> atomes, string exces)
+    {
+        int delta = former - casser;
+        // Ordre de Hill (C, puis H, puis les autres) : « 1 C, 4 H et 4 O »
+        var termes = atomes.OrderBy(kv => kv.Key == "C" ? 0 : kv.Key == "H" ? 1 : 2).ThenBy(kv => kv.Key, System.StringComparer.Ordinal)
+                           .Select(kv => $"{kv.Value} {kv.Key}").ToList();
+        string liste = termes.Count > 1 ? string.Join(", ", termes.Take(termes.Count - 1)) + " et " + termes.Last() : termes.FirstOrDefault();
+        string corps =
+            string.Format(Titre, "Ce qui s'est passé") +
+            "L'étincelle a apporté l'énergie nécessaire pour casser les liaisons des réactifs. Les atomes libérés se sont " +
+            "aussitôt réassociés autrement : de nouvelles liaisons, de nouvelles molécules, les produits.\n\n" +
+            string.Format(Titre, "Rien ne se perd, rien ne se crée") +
+            $"Avant : {liste}. Après : {liste}. Ce sont les mêmes atomes, simplement réarrangés : c'est pour cela qu'une " +
+            "équation doit être équilibrée (Lavoisier, 1789).\n\n" +
+            string.Format(Titre, "Bilan d'énergie") +
+            $"Casser : {detailCasser} = {casser} kJ/mol (il faut les fournir)\n" +
+            $"Former : {detailFormer} = {former} kJ/mol (ils sont libérés)\n" +
+            (delta >= 0
+                ? $"Les nouvelles liaisons sont plus solides : {delta} kJ/mol libérés. La réaction est <b>exothermique</b>, elle dégage de la chaleur."
+                : $"Les nouvelles liaisons sont moins solides : {-delta} kJ/mol absorbés. La réaction est <b>endothermique</b>, elle refroidit son entourage.") +
+            "\n\n" + string.Format(Titre, "Dans la vie") + anecdote +
+            (exces != null ? $"\n\n<color=#9FB0C8>{exces} n'a pas réagi : il était en excès.</color>" : "");
+        return new Explication
+        {
+            type = "reaction", couleur = new Color(1f, 0.62f, 0.26f),
+            grand = equation.Split('→').Last().Trim(),   // les produits : l'équation entière ne tient pas dans la colonne
+            titre = nom,
+            sousTitre = equation + (delta >= 0 ? $"\nexothermique : {delta} kJ/mol libérés" : $"\nendothermique : {-delta} kJ/mol absorbés"),
+            corps = corps,
+        };
+    }
+
+    /// <summary>Mode d'emploi du mode Réactions chimiques.</summary>
+    public static Explication GuideReactions() => new Explication
+    {
+        type = "guide_reactions", couleur = new Color(1f, 0.62f, 0.26f),
+        grand = "A + B → C",
+        titre = "Réactions chimiques",
+        sousTitre = "mode d'emploi",
+        corps = string.Format(Titre, "Le principe") +
+                "Une réaction chimique, ce n'est pas construire une molécule atome par atome : ce sont des molécules entières " +
+                "(les réactifs) dont les liaisons se cassent, puis dont les atomes se regroupent autrement pour former " +
+                "de nouvelles molécules (les produits). Aucun atome n'apparaît ni ne disparaît.\n\n" +
+                string.Format(Titre, "1. Choisis une réaction") +
+                "Dans la liste devant toi. Les réactifs apparaissent tout prêts : une molécule de chaque.\n\n" +
+                string.Format(Titre, "2. Équilibre l'équation") +
+                "Compte les atomes de chaque côté de la flèche. Ajoute des molécules avec les boutons « + » de la paillasse ; " +
+                "jette celles en trop dans la corbeille.\n\n" +
+                string.Format(Titre, "3. Rapproche-les") +
+                "Une molécule se déplace d'un bloc. Quand tout y est, une étincelle jaune apparaît ; s'il manque une molécule, " +
+                "une étiquette te dit laquelle.\n\n" +
+                string.Format(Titre, "4. Touche l'étincelle") +
+                "Elle apporte l'énergie qui casse les liaisons. Observe les mêmes atomes se réarranger.",
+    };
+
+    /// <summary>Après le choix d'une réaction : les réactifs sont là, il faut équilibrer.</summary>
+    public static Explication ReactionChoisie(string nom, string squelette) => new Explication
+    {
+        type = "reaction_choisie", couleur = new Color(1f, 0.62f, 0.26f),
+        grand = "?",
+        titre = nom,
+        sousTitre = squelette + " : à équilibrer",
+        corps = string.Format(Titre, "Les réactifs sont prêts") +
+                "Une molécule de chaque est posée sur la paillasse, déjà formée : ici, on ne construit pas les molécules, " +
+                "on les fait réagir.\n\n" +
+                string.Format(Titre, "Mais l'équation n'est pas équilibrée") +
+                $"{squelette} : compte les atomes de chaque sorte à gauche et à droite de la flèche. Ils doivent être " +
+                "aussi nombreux des deux côtés, car une réaction ne crée ni ne détruit d'atomes.\n\n" +
+                string.Format(Titre, "À toi") +
+                "Ajoute les molécules qui manquent avec les boutons « + », rapproche-les, puis touche l'étincelle.",
     };
 
     static string S(int n) => n > 1 ? "s" : "";

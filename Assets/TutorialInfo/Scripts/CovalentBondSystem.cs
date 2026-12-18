@@ -88,6 +88,11 @@ public class CovalentBondSystem : MonoBehaviour
 
     private List<AtomController> atomes = new List<AtomController>();
     private List<LiaisonData> liaisons = new List<LiaisonData>();
+
+    /// <summary>Atomes déplacés par une réaction chimique : ni attraction ni liaison automatique pendant l'animation.</summary>
+    public readonly HashSet<AtomController> AtomesSuspendus = new HashSet<AtomController>();
+    /// <summary>Pas de son ni d'explication par liaison (la réaction a les siens).</summary>
+    public bool Silencieux;
     private List<Molecule> molecules = new List<Molecule>();
     private bool nettoyageEnCours;
 
@@ -258,6 +263,9 @@ public class CovalentBondSystem : MonoBehaviour
                 AtomController a1 = atomes[i];
                 AtomController a2 = atomes[j];
                 if (a1 == null || a2 == null) continue;
+                // Atomes en cours d'effacement (désactivés, détruits en fin d'image) : plus aucune liaison ni explication
+                if (!a1.gameObject.activeInHierarchy || !a2.gameObject.activeInHierarchy) continue;
+                if (AtomesSuspendus.Contains(a1) || AtomesSuspendus.Contains(a2)) continue;
 
                 float distance = Vector3.Distance(a1.GetNoyauPosition(), a2.GetNoyauPosition());
                 LiaisonData liaison = TrouverOuCreerLiaison(a1, a2);
@@ -288,12 +296,15 @@ public class CovalentBondSystem : MonoBehaviour
             MaintienLiaison(liaison, distance);
             return;
         }
+        if (distance > distanceAttraction) refusSignales.Remove(liaison);   // éloignés : un prochain contact sera de nouveau expliqué
 
         if (distance <= distanceLiaison)
         {
             float forceNouvelle = a1.prioriteLiaison + a2.prioriteLiaison;
+            // En mode Réactions, des molécules qui se touchent ne se réorganisent pas : seule l'étincelle déclenche la réaction
+            bool reorganiser = !ReactionsChimiques.ModeActif;
 
-            if (a1.valence - a1.liaisonsActives <= 0)
+            if (reorganiser && a1.valence - a1.liaisonsActives <= 0)
             {
                 LiaisonData faible1 = TrouverLiaisonLaPlusFaible(a1);
                 if (faible1 != null && (faible1.atome1.prioriteLiaison + faible1.atome2.prioriteLiaison) < forceNouvelle)
@@ -302,7 +313,7 @@ public class CovalentBondSystem : MonoBehaviour
                     RompreLiaison(faible1);
                 }
             }
-            if (a2.valence - a2.liaisonsActives <= 0)
+            if (reorganiser && a2.valence - a2.liaisonsActives <= 0)
             {
                 LiaisonData faible2 = TrouverLiaisonLaPlusFaible(a2);
                 if (faible2 != null && liaisons.Contains(faible2) && (faible2.atome1.prioriteLiaison + faible2.atome2.prioriteLiaison) < forceNouvelle)
@@ -321,6 +332,7 @@ public class CovalentBondSystem : MonoBehaviour
                 FormerLiaison(liaison, ordrePossible);
                 return;
             }
+            SignalerRefus(liaison);
         }
 
         int capActuelle1 = a1.valence - a1.liaisonsActives;
@@ -340,6 +352,38 @@ public class CovalentBondSystem : MonoBehaviour
             ArreterAttraction(liaison);
         }
     }
+
+    // Paires déjà expliquées pendant ce contact (oubliées quand les atomes s'éloignent)
+    readonly HashSet<LiaisonData> refusSignales = new HashSet<LiaisonData>();
+    float dernierRefus = -10f;
+
+    /// <summary>
+    /// Deux atomes collés qui ne peuvent pas se lier (l'un n'a plus d'électron à partager) : on explique pourquoi,
+    /// une fois par contact, avec un petit son de refus. Pas en modes Hydrogène et Réactions, où des molécules
+    /// complètes se touchent normalement, ni entre deux atomes d'une même molécule.
+    /// </summary>
+    void SignalerRefus(LiaisonData liaison)
+    {
+        if (MoleculesRigides || Silencieux || refusSignales.Contains(liaison)) return;
+        AtomController a = liaison.atome1, b = liaison.atome2;
+        var ma = FindMoleculeForAtom(a);
+        if (ma != null && ma == FindMoleculeForAtom(b)) return;
+        refusSignales.Add(liaison);
+        // Un atome approché d'une molécule en touche souvent plusieurs à la fois : un seul refus pour ce geste
+        if (Time.time - dernierRefus < 1.5f) return;
+        dernierRefus = Time.time;
+        RefusSignales++;
+        var mb = FindMoleculeForAtom(b);
+        string Complete(Molecule m) => m != null && EstComplete(m) ? FormuleDe(m).formule : null;
+        Vector3 milieu = (a.GetNoyauPosition() + b.GetNoyauPosition()) * 0.5f;
+        ExplicationLiaison.Afficher(ExplicationsChimie.CovalenteImpossible(
+            ElementDe(a), a.valence, a.liaisonsActives, Complete(ma),
+            ElementDe(b), b.valence, b.liaisonsActives, Complete(mb)), milieu);
+        RetourSensoriel.Jouer(RetourSensoriel.Evenement.Refus, milieu, a.gameObject, b.gameObject);
+    }
+
+    /// <summary>Nombre de refus expliqués depuis le lancement (pour les tests).</summary>
+    public int RefusSignales { get; private set; }
 
     void AppliquerAttractionNoyaux(LiaisonData liaison, float distance)
     {
@@ -430,6 +474,7 @@ public class CovalentBondSystem : MonoBehaviour
         // Son et vibration : plus marqués quand la molécule devient complète (toutes les liaisons possibles formées)
         Molecule molecule = FindMoleculeForAtom(liaison.atome1);
         if (molecule != null) miseEnForme[molecule] = Time.time;   // la molécule prend sa forme réelle
+        if (Silencieux) { rearrangements.Clear(); return; }
         bool complete = molecule != null && LiaisonsLibres(molecule) == 0;
         Vector3 milieu = (liaison.atome1.GetNoyauPosition() + liaison.atome2.GetNoyauPosition()) * 0.5f;
         RetourSensoriel.Jouer(complete ? RetourSensoriel.Evenement.MoleculeComplete : RetourSensoriel.PourOrdre(ordre),
@@ -626,7 +671,7 @@ public class CovalentBondSystem : MonoBehaviour
 
         Molecule parentMolecule = FindMoleculeForAtom(liaison.atome1);
 
-        if (liaison.estFormee && !nettoyageEnCours)
+        if (liaison.estFormee && !nettoyageEnCours && !Silencieux)
             RetourSensoriel.Jouer(RetourSensoriel.Evenement.Rupture,
                 (liaison.atome1.GetNoyauPosition() + liaison.atome2.GetNoyauPosition()) * 0.5f,
                 liaison.atome1.gameObject, liaison.atome2.gameObject);
@@ -853,8 +898,27 @@ public class CovalentBondSystem : MonoBehaviour
     private readonly Dictionary<Molecule, (AtomController tenu, Quaternion main, List<(AtomController a, Vector3 pos, Quaternion rot)> rel)> deplacements =
         new Dictionary<Molecule, (AtomController, Quaternion, List<(AtomController, Vector3, Quaternion)>)>();
 
-    /// <summary>Molécules déplacées d'un bloc quand on en tient un atome (activé en mode liaison hydrogène).</summary>
-    public static bool MoleculesRigides => LiaisonsHydrogene.ModeActif;
+    /// <summary>Molécules déplacées d'un bloc quand on en tient un atome (modes liaison hydrogène et réactions).</summary>
+    public static bool MoleculesRigides => LiaisonsHydrogene.ModeActif || ReactionsChimiques.ModeActif;
+
+    // ---------- API pour les réactions chimiques ----------
+
+    /// <summary>Casse toutes les liaisons formées entre ces atomes.</summary>
+    public void RompreLiaisonsEntre(ICollection<AtomController> groupe)
+    {
+        foreach (var l in liaisons.ToList())
+            if (l.estFormee && groupe.Contains(l.atome1) && groupe.Contains(l.atome2)) RompreLiaison(l);
+    }
+
+    /// <summary>Forme directement une liaison d'ordre donné entre deux atomes (produits d'une réaction).</summary>
+    public void Lier(AtomController a, AtomController b, int ordre)
+    {
+        if (a == null || b == null || a == b) return;
+        if (!atomes.Contains(a)) atomes.Add(a);
+        if (!atomes.Contains(b)) atomes.Add(b);
+        var l = TrouverOuCreerLiaison(a, b);
+        if (!l.estFormee) FormerLiaison(l, ordre);
+    }
 
     // Aussi au début de Update : si la main a beaucoup bougé, les atomes suivent avant le contrôle des distances
     // (sinon la liaison semble étirée et se rompt)

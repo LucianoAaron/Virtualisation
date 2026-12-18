@@ -126,11 +126,30 @@ public class AtomManager : MonoBehaviour
         if (!modeLiaison) return basePosition;
 
         // Mode liaison : jusqu'à 8 atomes (CH₄, C₂H₆, deux molécules d'eau…) sur deux rangées de quatre,
-        // la 2e rangée plus près du joueur, au même écart que d'habitude : aucune liaison spontanée
-        int[] colonnes = { 1, 2, 0, 3 };   // le centre d'abord
-        int colonne = colonnes[emplacement % 4], rangee = (emplacement / 4) % 2;
-        return basePosition + SpawnPoint.right * ((colonne - 1.5f) * ecartEmplacementsLiaison)
+        // la 2e rangée plus près du joueur, au même écart que d'habitude : aucune liaison spontanée.
+        // Mode Réactions : deux rangées de cinq (CH₄ + 2 O₂ = 9 atomes) ; il y a plus de 7 m libres de chaque côté.
+        bool reaction = MenuManager.Instance.GetCurrentBondType() == MenuManager.EBondType.Reaction;
+        int[] colonnes = reaction ? new[] { 2, 3, 1, 4, 0 } : new[] { 1, 2, 0, 3 };   // le centre d'abord
+        int n = colonnes.Length;
+        int colonne = colonnes[emplacement % n], rangee = (emplacement / n) % 2;
+        return basePosition + SpawnPoint.right * ((colonne - (n - 1) / 2f) * ecartEmplacementsLiaison)
                             + SpawnPoint.forward * (rangee * ecartEmplacementsLiaison);
+    }
+
+    /// <summary>
+    /// Endroits libres où les prochains atomes apparaîtront quand on touche le tableau, dans l'ordre où ils serviront
+    /// (pour que le panneau d'explication ne les cache pas).
+    /// En mode Réactions, les molécules ont leurs propres emplacements (voir ReactionsChimiques).
+    /// </summary>
+    public IEnumerable<Vector3> EmplacementsApparition()
+    {
+        if (SpawnPoint == null) yield break;
+        var menu = MenuManager.Instance;
+        if (menu == null || menu.GetCurrentMode() != MenuManager.EAppMode.Bonding_AtomSelection) { yield return SpawnPoint.position; yield break; }
+        if (menu.GetCurrentBondType() == MenuManager.EBondType.Reaction) yield break;
+        for (int i = 0; i < 8; i++)
+            if (!emplacements.TryGetValue(i, out GameObject occupant) || occupant == null)
+                yield return CalculateSpawnPosition(i);
     }
 
     /// <summary>
@@ -138,7 +157,7 @@ public class AtomManager : MonoBehaviour
     /// sinon maxActiveAtoms.
     /// </summary>
     int LimiteAtomes => MenuManager.Instance != null && MenuManager.Instance.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection
-        ? Mathf.Max(8, maxActiveAtoms) : maxActiveAtoms;
+        ? Mathf.Max(MenuManager.Instance.GetCurrentBondType() == MenuManager.EBondType.Reaction ? 16 : 8, maxActiveAtoms) : maxActiveAtoms;
 
     private int PremierEmplacementLibre()
     {
@@ -226,6 +245,20 @@ public class AtomManager : MonoBehaviour
     }
 
     // Méthode pour supprimer un élément spécifique
+    /// <summary>Fait apparaître un atome à une position donnée (molécules toutes prêtes du mode Réactions).</summary>
+    public GameObject AjouterAtomeA(string nom, Vector3 position)
+    {
+        int avant = activeAtoms.Count;
+        ShowAtomByName(nom);
+        if (activeAtoms.Count == 0 || activeAtoms.Count < avant) return null;
+        var atome = activeAtoms[activeAtoms.Count - 1];
+        if (atome == null) return null;
+        atome.transform.position = position;
+        var vr = atome.GetComponent<AtomeVR>();
+        if (vr != null) vr.Origine = position;
+        return atome;
+    }
+
     public void RemoveAtom(GameObject atom)
     {
         if (activeAtoms.Contains(atom))

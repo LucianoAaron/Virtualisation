@@ -46,7 +46,8 @@ public class MenuManager : MonoBehaviour
     {
         Covalent, // Liaison Covalente
         Ionic,    // Liaison Ionique
-        Hydrogen  // Liaison Hydrogène
+        Hydrogen, // Liaison Hydrogène
+        Reaction  // Réactions chimiques (molécules covalentes qui réagissent)
     }
 
     [Header("État Actuel")]
@@ -108,7 +109,7 @@ public class MenuManager : MonoBehaviour
         {
             liaisonSubMenu.SetActive(false);
         }
-        CreerBoutonDefis();
+        CreerBoutonsMenu();
         BrancherBoutonsMenus();
 
         // Par défaut, on commence en mode neutre. Aucune interaction n'est possible
@@ -143,6 +144,7 @@ public class MenuManager : MonoBehaviour
                     evenement.SetPersistentListenerState(i, UnityEngine.Events.UnityEventCallState.Off);   // remplacé par la file d'attente
                 }
                 if (b.name == "Défis") appels.Add(OnDefisClicked);
+                if (b.name == "Réactions") appels.Add(OnReactionsClicked);
                 if (appels.Count == 0) continue;
                 string nom = b.name;
                 evenement.AddListener(args => clicsEnAttente.Add((() => appels.ForEach(a => a()), nom, CheminInteracteur(args.interactorObject))));
@@ -170,7 +172,7 @@ public class MenuManager : MonoBehaviour
     {
         if (Time.time < prochainControle) return;
         prochainControle = Time.time + 0.4f;
-        if (currentMode != EAppMode.Bonding_AtomSelection || enPause || Defis.Actif || currentBondType == EBondType.Hydrogen
+        if (currentMode != EAppMode.Bonding_AtomSelection || enPause || Defis.Actif || currentBondType == EBondType.Hydrogen || currentBondType == EBondType.Reaction
             || atomManager == null || BondCompatibilityManager.Instance == null) return;
 
         var compat = BondCompatibilityManager.Instance;
@@ -220,10 +222,10 @@ public class MenuManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Ajoute le bouton « Défis » au menu principal, entre « Réaliser liaison » et « Quitter » (qui descend d'un cran),
-    /// avec la même apparence que les autres boutons.
+    /// Ajoute les boutons « Réactions » et « Défis » au menu principal, sous « Réaliser liaison » ; « Quitter » descend
+    /// en dessous et le cadre s'agrandit vers le bas s'il le faut. Même apparence que les autres boutons.
     /// </summary>
-    void CreerBoutonDefis()
+    void CreerBoutonsMenu()
     {
         if (menuRoot == null || menuRoot.transform.Find("Défis") != null) return;
         Transform realiser = menuRoot.transform.Find("Réaliser liaison");
@@ -233,32 +235,56 @@ public class MenuManager : MonoBehaviour
         var rQuitter = quitter.GetComponent<Renderer>();
         float hauteurLigne = rRealiser.bounds.size.y;
         float yRealiser = rRealiser.bounds.center.y, yQuitter = rQuitter.bounds.center.y;
-        const float pas = 0.12f;   // m entre deux boutons : les quatre tiennent dans le cadre du menu
-        float yDefis = yRealiser - pas;
-        quitter.position += Vector3.up * ((yDefis - pas) - yQuitter);   // Quitter descend sous Défis
+        const float pas = 0.115f;   // m entre deux boutons
+        CreerBouton("Réactions", rRealiser, yRealiser - pas, hauteurLigne);
+        CreerBouton("Défis", rRealiser, yRealiser - 2f * pas, hauteurLigne);
+        quitter.position += Vector3.up * ((yRealiser - 3f * pas) - yQuitter);   // Quitter descend sous Défis
 
-        var go = new GameObject("Défis");
+        // Le cadre descend jusque sous Quitter (marge de 5 cm)
+        var cadre = menuRoot.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name.StartsWith("Cadre"));
+        if (cadre != null)
+        {
+            float basVoulu = rQuitter.bounds.min.y - 0.05f;
+            float manque = cadre.bounds.min.y - basVoulu;
+            if (manque > 0f)
+            {
+                var t = cadre.transform;
+                // axe local du cadre qui est vertical dans le monde
+                float[] alignement = { Mathf.Abs(Vector3.Dot(t.right, Vector3.up)), Mathf.Abs(Vector3.Dot(t.up, Vector3.up)), Mathf.Abs(Vector3.Dot(t.forward, Vector3.up)) };
+                int axe = System.Array.IndexOf(alignement, alignement.Max());
+                float hauteur = cadre.bounds.size.y;
+                var echelle = t.localScale;
+                echelle[axe] *= (hauteur + manque) / hauteur;
+                t.localScale = echelle;
+                t.position += Vector3.down * (manque / 2f);
+            }
+        }
+    }
+
+    void CreerBouton(string nom, Renderer modele, float y, float hauteurLigne)
+    {
+        var go = new GameObject(nom);
         go.transform.SetParent(menuRoot.transform, false);
         // 2 cm devant le cadre (côté joueur) : sinon le cadre semi-transparent se dessine par-dessus le texte
-        go.transform.position = new Vector3(rRealiser.bounds.center.x, yDefis, rRealiser.bounds.center.z) + menuRoot.transform.forward * 0.02f;
+        go.transform.position = new Vector3(modele.bounds.center.x, y, modele.bounds.center.z) + menuRoot.transform.forward * 0.02f;
         go.transform.rotation = Quaternion.LookRotation(-menuRoot.transform.forward, Vector3.up);   // lisible depuis la salle
         go.transform.localScale = Vector3.one / Mathf.Max(1e-4f, menuRoot.transform.lossyScale.x);  // le menu est réduit : taille réelle en mètres
         var texte = go.AddComponent<TMPro.TextMeshPro>();
-        texte.text = "Défis";
+        texte.text = nom;
         texte.alignment = TMPro.TextAlignmentOptions.Center;
         texte.enableWordWrapping = false;
-        texte.fontSize = hauteurLigne * 16f;
+        texte.fontSize = hauteurLigne * 13f;   // même taille apparente que « Réaliser liaison »
         // Même gris foncé que le texte des autres boutons. Le projet est en espace linéaire : la couleur des sommets
         // de TextMeshPro s'affiche plus claire, on donne donc directement l'équivalent linéaire (0,36 affiché).
-        texte.color = new Color(0.36f, 0.36f, 0.38f).linear;
+        texte.color = new Color(0.26f, 0.26f, 0.28f).linear;   // un peu plus foncé : à taille égale, le trait est plus fin
         // Le cadre semi-transparent du menu se dessinait par-dessus le texte (texte pâle) : le texte passe après lui
         var cadre = menuRoot.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name.StartsWith("Cadre"));
         int fileCadre = cadre != null && cadre.sharedMaterial != null ? cadre.sharedMaterial.renderQueue : 3000;
         texte.fontMaterial.renderQueue = Mathf.Max(3001, fileCadre + 1);
-        texte.rectTransform.sizeDelta = new Vector2(rRealiser.bounds.size.x, hauteurLigne * 1.4f);
+        texte.rectTransform.sizeDelta = new Vector2(modele.bounds.size.x, hauteurLigne * 1.4f);
         var col = go.AddComponent<BoxCollider>();
-        col.size = new Vector3(rRealiser.bounds.size.x * 0.8f, hauteurLigne * 1.3f, 0.01f);
-        var bouton = go.AddComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>();
+        col.size = new Vector3(modele.bounds.size.x * 0.8f, hauteurLigne * 1.3f, 0.01f);
+        go.AddComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>();
         // (branché par BrancherBoutonsMenus, comme les autres boutons)
     }
 
@@ -332,6 +358,7 @@ public class MenuManager : MonoBehaviour
         var compat = BondCompatibilityManager.Instance;
         if (compat == null) return;
         if (type == EBondType.Covalent) compat.HighlightCovalentCompatibleAtoms();
+        else if (type == EBondType.Reaction) compat.StopAllHighlighting();   // réactifs tout prêts : le tableau ne sert pas
         else compat.HighlightCompatibleAtoms(ConvertirTypeLiaison(type));
     }
 
@@ -351,7 +378,8 @@ public class MenuManager : MonoBehaviour
     string NomActivite(EAppMode mode, EBondType type) =>
         defisEnPause ? $"Défis (défi {Defis.Index + 1})" :
         mode == EAppMode.AtomVisualization ? "Visualiser un atome" :
-        type == EBondType.Covalent ? "Liaison covalente" : type == EBondType.Ionic ? "Liaison ionique" : "Liaison hydrogène";
+        type == EBondType.Covalent ? "Liaison covalente" : type == EBondType.Ionic ? "Liaison ionique" :
+        type == EBondType.Reaction ? "Réactions chimiques" : "Liaison hydrogène";
 
     #endregion
 
@@ -401,6 +429,7 @@ public class MenuManager : MonoBehaviour
             currentBondType = typeAvantPause;
             SetMode(EAppMode.Bonding_AtomSelection);
             if (currentBondType == EBondType.Hydrogen) LiaisonsHydrogene.Activer();
+            if (currentBondType == EBondType.Reaction) ReactionsChimiques.Activer();
             Defis.Reprendre();
             return;
         }
@@ -422,6 +451,7 @@ public class MenuManager : MonoBehaviour
         currentBondType = type;
         SetMode(EAppMode.Bonding_AtomSelection);
         if (type == EBondType.Hydrogen) LiaisonsHydrogene.Activer();
+        if (type == EBondType.Reaction) ReactionsChimiques.Activer();
     }
 
     #endregion
@@ -441,7 +471,20 @@ public class MenuManager : MonoBehaviour
             if (!reprise && atomManager != null && atomManager.SpawnPoint != null)
                 ExplicationLiaison.Afficher(ExplicationsChimie.GuideHydrogene(), atomManager.SpawnPoint.position);
         }
+        if (type == EBondType.Reaction)
+        {
+            ReactionsChimiques.Activer();
+            if (!reprise && atomManager != null && atomManager.SpawnPoint != null)
+                ExplicationLiaison.Afficher(ExplicationsChimie.GuideReactions(), atomManager.SpawnPoint.position);
+        }
         FaireClignoter(type);
+    }
+
+    // Bouton « Réactions » (créé au lancement dans le menu principal)
+    public void OnReactionsClicked()
+    {
+        Debug.Log("Bouton 'Réactions' cliqué.");
+        ChoisirLiaison(EBondType.Reaction);
     }
 
     // À connecter au bouton "Liaison Covalente"
@@ -511,7 +554,7 @@ public class MenuManager : MonoBehaviour
     {
         var compat = BondCompatibilityManager.Instance;
         if (compat == null) return true;
-        if (currentBondType == EBondType.Covalent)
+        if (currentBondType == EBondType.Covalent || currentBondType == EBondType.Reaction)
             return compat.IsCompatible(elementName, BondSelectionUI.BondType.Simple) ||
                    compat.IsCompatible(elementName, BondSelectionUI.BondType.Double) ||
                    compat.IsCompatible(elementName, BondSelectionUI.BondType.Triple);
@@ -540,6 +583,7 @@ public class MenuManager : MonoBehaviour
     /// </summary>
     private void NettoyerScene()
     {
+        ReactionsChimiques.ToutEffacer();
         if (covalentBondSystem != null) covalentBondSystem.ClearAllBonds();
         if (ionBondSystem != null) ionBondSystem.RestaurerTousAtomes();
 
@@ -575,8 +619,60 @@ public class MenuManager : MonoBehaviour
         ArreterClignotement();
         if (menuRoot != null) menuRoot.SetActive(true);
         SetMode(EAppMode.None);
-        if (enPause && menuRoot != null)
-            ExplicationLiaison.Afficher(ExplicationsChimie.Pause(NomActivite(modeAvantPause, typeAvantPause)), menuRoot.transform.position);
+        // Petit bandeau collé sous le menu (et non plus un grand panneau entre le joueur et le menu)
+        MontrerBandeauPause(enPause ? NomActivite(modeAvantPause, typeAvantPause) : null);
+    }
+
+    GameObject bandeauPause;
+    TMPro.TextMeshPro texteBandeauPause;
+
+    /// <summary>Texte du bandeau « en pause » sous le menu (null s'il est masqué) — pour les tests.</summary>
+    public string TexteBandeauPause => bandeauPause != null && bandeauPause.activeInHierarchy ? texteBandeauPause.text : null;
+
+    /// <summary>
+    /// Bandeau de deux lignes juste sous le cadre du menu : l'activité en pause et comment la reprendre.
+    /// Enfant du menu : il disparaît avec lui. activite null : masqué.
+    /// </summary>
+    void MontrerBandeauPause(string activite)
+    {
+        if (menuRoot == null) return;
+        if (activite == null) { if (bandeauPause != null) bandeauPause.SetActive(false); return; }
+        if (bandeauPause == null)
+        {
+            var cadre = menuRoot.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name.StartsWith("Cadre"));
+            Bounds b = cadre != null ? cadre.bounds : new Bounds(menuRoot.transform.position, new Vector3(0.6f, 0.6f, 0.02f));
+            const float largeur = 0.62f, hauteur = 0.12f;
+            bandeauPause = new GameObject("BandeauPause");
+            bandeauPause.transform.SetParent(menuRoot.transform, false);
+            bandeauPause.transform.position = new Vector3(b.center.x, b.min.y - hauteur / 2f - 0.03f, b.center.z) + menuRoot.transform.forward * 0.02f;
+            bandeauPause.transform.rotation = Quaternion.LookRotation(-menuRoot.transform.forward, Vector3.up);
+            bandeauPause.transform.localScale = Vector3.one / Mathf.Max(1e-4f, menuRoot.transform.lossyScale.x);   // en mètres
+
+            var fond = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            fond.name = "Fond";
+            Destroy(fond.GetComponent<Collider>());
+            fond.transform.SetParent(bandeauPause.transform, false);
+            fond.transform.localScale = new Vector3(largeur, hauteur, 1f);
+            var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color"));
+            var couleurFond = new Color(0.10f, 0.12f, 0.17f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", couleurFond);
+            mat.color = couleurFond;
+            fond.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            fond.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            var go = new GameObject("Texte");
+            go.transform.SetParent(bandeauPause.transform, false);
+            go.transform.localPosition = new Vector3(0f, 0f, -0.002f);
+            texteBandeauPause = go.AddComponent<TMPro.TextMeshPro>();
+            texteBandeauPause.alignment = TMPro.TextAlignmentOptions.Center;
+            texteBandeauPause.enableWordWrapping = false;
+            texteBandeauPause.enableAutoSizing = true;
+            texteBandeauPause.fontSizeMin = 0.2f; texteBandeauPause.fontSizeMax = 0.42f;
+            texteBandeauPause.color = Color.white;
+            texteBandeauPause.rectTransform.sizeDelta = new Vector2(largeur - 0.04f, hauteur - 0.015f);
+        }
+        texteBandeauPause.text = $"<b>II  En pause : {activite}</b>\n<size=80%>Rien n'est effacé. Rappuie sur Menu pour reprendre.</size>";
+        bandeauPause.SetActive(true);
     }
 
     /// <summary>Reprend l'activité mise en pause par le bouton Menu, avec tous ses atomes.</summary>
@@ -588,6 +684,7 @@ public class MenuManager : MonoBehaviour
         if (modeAvantPause == EAppMode.Bonding_AtomSelection)
         {
             if (typeAvantPause == EBondType.Hydrogen) LiaisonsHydrogene.Activer();
+            if (typeAvantPause == EBondType.Reaction) ReactionsChimiques.Activer();
             if (defisEnPause) Defis.Reprendre();
             else FaireClignoter(typeAvantPause);
         }

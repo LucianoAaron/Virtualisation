@@ -48,6 +48,14 @@ public class Corbeille : MonoBehaviour
     {
         var am = FindObjectOfType<AtomManager>();
         RetourSensoriel.Jouer(RetourSensoriel.Evenement.Rupture, atome.transform.position, atome);
+        // Mode Réactions : on manipule des molécules entières, c'est toute la molécule qui part à la corbeille
+        var cov = ReactionsChimiques.ModeActif ? FindObjectOfType<CovalentBondSystem>() : null;
+        var molecule = cov != null && atome.GetComponent<AtomController>() != null ? cov.MoleculeDe(atome.GetComponent<AtomController>()) : null;
+        if (molecule != null && am != null)
+        {
+            foreach (var a in molecule.atoms.Where(a => a != null && a.gameObject != atome).Select(a => a.gameObject).ToList())
+                am.RemoveAtom(a);
+        }
         if (am != null && am.GetActiveAtoms().Contains(atome)) am.RemoveAtom(atome);
         else Destroy(atome);
         Debug.Log($"[Corbeille] {atome.name} jeté.");

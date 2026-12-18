@@ -223,6 +223,7 @@ public class AtomeVR : MonoBehaviour
         {
             case MenuManager.EBondType.Covalent:
             case MenuManager.EBondType.Hydrogen:   // on construit d'abord les molécules (covalentes), puis on les approche
+            case MenuManager.EBondType.Reaction:   // idem : les réactifs sont des molécules covalentes
                 Retirer<IonAtomController>();
                 if (GetComponent<AtomController>() == null)
                 {

@@ -4,7 +4,7 @@ using TMPro;
 using UnityEngine;
 
 /// <summary>
-/// Mode Défis : une suite de molécules et de composés à former (H₂, H₂O… NaCl… liaison hydrogène).
+/// Mode Défis : une suite de molécules et de composés à former (H₂, H₂O… NaCl… liaison hydrogène… réactions).
 /// Pour chaque défi : consigne et indice dans un panneau, objectif en bannière au-dessus de la zone des atomes,
 /// seules les cases utiles du tableau clignotent (donc seules celles-là sont cliquables), le bon type de liaison
 /// est choisi tout seul. La réussite est détectée automatiquement (molécule complète ou composé neutre de la
@@ -16,7 +16,8 @@ public class Defis : MonoBehaviour
     {
         public string objectif;          // texte court de la bannière
         public string consigne, indice;  // panneau du début de défi
-        public string formule;           // formule visée (texte simple, ex. "H2O") ; null pour la liaison hydrogène
+        public string formule;           // formule visée (texte simple, ex. "H2O") ; null pour la liaison hydrogène et les réactions
+        public string reaction;          // identifiant de la réaction à réaliser (voir ReactionsChimiques.Catalogue)
         public MenuManager.EBondType type;
         public string[] elements;        // symboles des cases qui clignotent
     }
@@ -53,6 +54,12 @@ public class Defis : MonoBehaviour
         new Defi { objectif = "Relie deux molécules d'eau par une liaison hydrogène", formule = null, type = MenuManager.EBondType.Hydrogen, elements = new[] { "H", "O" },
                    consigne = "Construis deux molécules d'eau, puis approche-les.",
                    indice = "Attrape une molécule (elle se déplace d'un bloc) et approche un de ses H du O de l'autre." },
+        new Defi { objectif = "Synthèse de l'eau : équilibre H<sub>2</sub> + O<sub>2</sub> → H<sub>2</sub>O et réalise-la", reaction = "eau", type = MenuManager.EBondType.Reaction, elements = new string[0],
+                   consigne = "Une molécule H<sub>2</sub> et une molécule O<sub>2</sub> sont prêtes. Ajoute ce qui manque avec les boutons « + », rapproche les molécules, puis touche l'étincelle.",
+                   indice = "Une équation est équilibrée : autant d'atomes de chaque sorte avant et après. Chaque molécule d'eau contient 1 O : avec 2 O, on fait 2 H<sub>2</sub>O, qui contiennent 4 H." },
+        new Defi { objectif = "Combustion du méthane : équilibre CH<sub>4</sub> + O<sub>2</sub> → CO<sub>2</sub> + H<sub>2</sub>O et réalise-la", reaction = "ch4", type = MenuManager.EBondType.Reaction, elements = new string[0],
+                   consigne = "Une molécule de méthane et une de dioxygène sont prêtes. Ajoute ce qui manque avec les boutons « + », rapproche les molécules, puis touche l'étincelle.",
+                   indice = "Le carbone finit dans CO<sub>2</sub> et les 4 hydrogènes dans 2 molécules d'eau : il faut donc 2 + 2 = 4 atomes d'oxygène, soit 2 O<sub>2</sub>." },
     };
 
     const string ClePrefs = "VirtualChimie.DefisReussis";
@@ -159,6 +166,7 @@ public class Defis : MonoBehaviour
         var d = Liste[index];
         menu.EffacerScene();
         menu.ActiverLiaisonPourDefi(d.type);
+        if (d.reaction != null) ReactionsChimiques.Choisir(d.reaction);   // réactifs tout prêts, une molécule de chaque
         FaireClignoter();
         AfficherBanniere($"<color=#FFC857>Défi {index + 1}/{Liste.Length}</color>  {d.objectif}");
         if (atomManager != null && atomManager.SpawnPoint != null)
@@ -187,7 +195,9 @@ public class Defis : MonoBehaviour
         {
             // Au-dessus du milieu de la zone où apparaissent les atomes (deux rangées), face au joueur
             var sp = atomManager.SpawnPoint;
-            banniere.transform.position = sp.position + Vector3.up * 0.65f + sp.forward * 0.6f;
+            // Défi de réaction : plus haut, l'équation et l'étincelle s'affichent au-dessus des molécules
+            bool reaction = indexCourant >= 0 && Liste[indexCourant].reaction != null;
+            banniere.transform.position = sp.position + Vector3.up * (reaction ? 1.25f : 0.65f) + sp.forward * 0.6f;
             EtiquetteChimie.TournerVersJoueur(banniere.transform);
         }
     }
@@ -260,13 +270,16 @@ public class Defis : MonoBehaviour
     void PlacerBoutonPasser()
     {
         if (banniere == null || boutonPasser == null) return;
-        boutonPasser.transform.position = banniere.transform.position + Vector3.down * 0.22f;
+        // Sous la bannière ; au-dessus pour un défi de réaction (en dessous, il y a l'équation et l'étincelle)
+        bool reaction = Liste[indexCourant].reaction != null;
+        boutonPasser.transform.position = banniere.transform.position + (reaction ? Vector3.up * 0.3f : Vector3.down * 0.22f);
         boutonPasser.transform.rotation = banniere.transform.rotation;
     }
 
     /// <summary>2e indice : de quels atomes a-t-on besoin ? (ex. « il te faut 2 atomes H et 1 atome O »)</summary>
     static string AtomesNecessaires(Defi d)
     {
+        if (d.reaction != null) return ReactionsChimiques.AtomesNecessaires(d.reaction);
         if (d.formule == null) return "construis deux molécules d'eau (en tout 2 O et 4 H), puis approche-les.";
         var compte = new System.Collections.Generic.List<string>();
         foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(d.formule, @"([A-Z][a-z]?)(\d*)"))
@@ -280,6 +293,7 @@ public class Defis : MonoBehaviour
 
     bool Atteint(Defi d)
     {
+        if (d.reaction != null) return ReactionsChimiques.Realisee(d.reaction);
         if (d.type == MenuManager.EBondType.Hydrogen)
             return LiaisonsHydrogene.NombreLiaisons > 0;
 
