@@ -93,6 +93,7 @@ public class BondCompatibilityManager : MonoBehaviour
         {
             if (c.isInScene) continue;   // seulement les cases du tableau, pas les atomes déjà apparus
             if (!compatible(c.elementName)) continue;
+            if (!Defis.Actif && !Enseignant.ElementAutorise(c.elementName)) continue;   // case retirée par l'enseignant
             c.StartHighlight();
             n++;
         }

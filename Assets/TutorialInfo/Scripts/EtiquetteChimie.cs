@@ -11,6 +11,14 @@ public static class EtiquetteChimie
     const float Taille = 0.5f;      // ≈ 5 cm de hauteur de ligne : lisible à 2 m dans le casque
     const float Marge = 0.06f;      // m entre le haut des atomes et le bas du texte
 
+    /// <summary>Étiquette flottante sur un cartouche sombre (lisible devant le tableau et les murs), rangée pour ne pas en chevaucher d'autres.</summary>
+    public static TextMeshPro CreerAvecFond(string nom, int priorite)
+    {
+        var t = Creer(nom);
+        FondEtiquette.Ajouter(t, priorite);
+        return t;
+    }
+
     public static TextMeshPro Creer(string nom)
     {
         var go = new GameObject(nom);
@@ -24,6 +32,45 @@ public static class EtiquetteChimie
         t.outlineWidth = 0.25f;
         t.outlineColor = new Color32(0, 0, 0, 255);
         return t;
+    }
+
+    static Material materiauBouton;
+    static float dernierClic = -10f;
+
+    /// <summary>Bouton à viser au rayon (ou toucher) : un pavé sombre et son texte.</summary>
+    public static GameObject Bouton(Transform parent, string nom, string texte, Vector3 position, Vector2 taille, float police, System.Action action)
+    {
+        if (materiauBouton == null)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var c = new Color(0.10f, 0.13f, 0.18f);
+            materiauBouton = new Material(shader) { color = c };
+            if (materiauBouton.HasProperty("_BaseColor")) materiauBouton.SetColor("_BaseColor", c);
+        }
+        var fond = GameObject.CreatePrimitive(PrimitiveType.Cube);   // son BoxCollider sert de cible
+        fond.name = nom;
+        fond.GetComponent<Renderer>().sharedMaterial = materiauBouton;
+        fond.transform.SetParent(parent, false);
+        fond.transform.localPosition = position;
+        fond.transform.localScale = new Vector3(taille.x, taille.y, 0.015f);
+        var t = Creer("Texte");
+        t.transform.SetParent(parent, false);
+        t.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        t.alignment = TextAlignmentOptions.Center;
+        t.fontSize = police;
+        t.text = texte;
+        t.rectTransform.sizeDelta = taille;
+        t.transform.localPosition = position + Vector3.back * 0.012f;   // devant le pavé, côté joueur
+        t.transform.SetParent(fond.transform, true);
+        var bouton = fond.AddComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>();
+        bouton.selectEntered.AddListener(_ =>
+        {
+            // Deux rayons par main : un seul clic par appui
+            if (Time.unscaledTime - dernierClic < 0.3f) return;
+            dernierClic = Time.unscaledTime;
+            action();
+        });
+        return fond;
     }
 
     /// <summary>Place l'étiquette au-dessus du groupe d'atomes, face au joueur.</summary>

@@ -296,7 +296,8 @@ public class CovalentBondSystem : MonoBehaviour
             MaintienLiaison(liaison, distance);
             return;
         }
-        if (distance > distanceAttraction) refusSignales.Remove(liaison);   // éloignés : un prochain contact sera de nouveau expliqué
+        if (distance > distanceAttraction) refusSignales.Remove(liaison);
+        if (distance > distanceLiaison) contactsRefus.Remove(liaison);   // éloignés : un prochain contact sera de nouveau expliqué
 
         if (distance <= distanceLiaison)
         {
@@ -322,6 +323,8 @@ public class CovalentBondSystem : MonoBehaviour
                     RompreLiaison(faible2);
                 }
             }
+
+            if (reorganiser) DeplacerHydrogenePourLiaisonTriple(a1, a2);
 
             int capacite1 = a1.valence - a1.liaisonsActives;
             int capacite2 = a2.valence - a2.liaisonsActives;
@@ -355,7 +358,14 @@ public class CovalentBondSystem : MonoBehaviour
 
     // Paires déjà expliquées pendant ce contact (oubliées quand les atomes s'éloignent)
     readonly HashSet<LiaisonData> refusSignales = new HashSet<LiaisonData>();
+    // Début du contact de chaque paire refusée, pas encore expliquée
+    readonly Dictionary<LiaisonData, float> contactsRefus = new Dictionary<LiaisonData, float>();
     float dernierRefus = -10f;
+    /// <summary>
+    /// s de contact avant d'expliquer un refus : un atome qui frôle un voisin complet en allant se lier ailleurs
+    /// (le 4e H de CH₄ touche un H déjà lié) rejoint sa molécule avant, et n'est donc pas signalé.
+    /// </summary>
+    public const float DelaiRefus = 0.6f;
 
     /// <summary>
     /// Deux atomes collés qui ne peuvent pas se lier (l'un n'a plus d'électron à partager) : on explique pourquoi,
@@ -367,12 +377,16 @@ public class CovalentBondSystem : MonoBehaviour
         if (MoleculesRigides || Silencieux || refusSignales.Contains(liaison)) return;
         AtomController a = liaison.atome1, b = liaison.atome2;
         var ma = FindMoleculeForAtom(a);
-        if (ma != null && ma == FindMoleculeForAtom(b)) return;
+        if (ma != null && ma == FindMoleculeForAtom(b)) { contactsRefus.Remove(liaison); return; }
+        if (!contactsRefus.TryGetValue(liaison, out float debut)) { contactsRefus[liaison] = Time.time; return; }
+        if (Time.time - debut < DelaiRefus) return;
+        contactsRefus.Remove(liaison);
         refusSignales.Add(liaison);
         // Un atome approché d'une molécule en touche souvent plusieurs à la fois : un seul refus pour ce geste
         if (Time.time - dernierRefus < 1.5f) return;
         dernierRefus = Time.time;
         RefusSignales++;
+        Debug.Log($"[CovalentBondSystem] Refus : {ElementDe(a).Symbole} – {ElementDe(b).Symbole}");
         var mb = FindMoleculeForAtom(b);
         string Complete(Molecule m) => m != null && EstComplete(m) ? FormuleDe(m).formule : null;
         Vector3 milieu = (a.GetNoyauPosition() + b.GetNoyauPosition()) * 0.5f;
@@ -523,6 +537,38 @@ public class CovalentBondSystem : MonoBehaviour
     private string dernierRearrangement;
     private float tempsRearrangement = -100f;
     private readonly List<(AtomController quitte, AtomController ancien, int ordre)> rearrangements = new List<(AtomController, AtomController, int)>();
+
+    /// <summary>
+    /// Piège de HCN : si H est déjà lié à N, un carbone qui arrive ne pourrait faire qu'une double liaison avec N
+    /// (H–N=C, et le carbone reste avec 2 liaisons libres, bloqué). Comme dans la vraie molécule, le H passe sur le
+    /// carbone et C et N se lient par une liaison triple (H–C≡N). Uniquement quand cela permet une liaison triple.
+    /// </summary>
+    void DeplacerHydrogenePourLiaisonTriple(AtomController a1, AtomController a2)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            var libre = k == 0 ? a1 : a2;     // l'atome qui arrive avec de la place
+            var porteur = k == 0 ? a2 : a1;   // l'atome qui porte un H
+            int capL = libre.valence - libre.liaisonsActives, capP = porteur.valence - porteur.liaisonsActives;
+            int avant = Mathf.Min(capL, capP);
+            if (avant <= 0 || avant >= 3 || Mathf.Min(capL - 1, capP + 1) < 3) continue;
+            var lh = liaisons.FirstOrDefault(l => l.estFormee && l.ordreLiaison == 1 && l.atome1 != null && l.atome2 != null &&
+                                                  (l.atome1 == porteur || l.atome2 == porteur) &&
+                                                  ElementDe(l.atome1 == porteur ? l.atome2 : l.atome1).Symbole == "H");
+            if (lh == null) continue;
+            var h = lh.atome1 == porteur ? lh.atome2 : lh.atome1;
+            if (h.GetComponent<AtomeVR>() is AtomeVR vr && vr.EstTenu) continue;   // l'élève le tient : on n'y touche pas
+            Debug.Log($"[CovalentBondSystem] Réorganisation : H passe de {ElementDe(porteur).Symbole} à {ElementDe(libre).Symbole} pour une liaison triple.");
+            NoterRearrangement(h, lh);
+            RompreLiaison(lh);
+            // De l'autre côté de l'atome qui arrive : H–C≡N est une molécule linéaire
+            Vector3 dir = libre.transform.position - porteur.transform.position;
+            if (dir.sqrMagnitude < 1e-6f) dir = Vector3.up;
+            h.transform.position = libre.transform.position + dir.normalized * GeometrieMolecule.Longueur;
+            Lier(libre, h, 1);
+            return;
+        }
+    }
 
     void NoterRearrangement(AtomController quitte, LiaisonData ancienne)
     {
@@ -1047,7 +1093,7 @@ public class CovalentBondSystem : MonoBehaviour
     {
         molecule.atoms.RemoveAll(a => a == null);
         if (molecule.moleculeNameObject == null)
-            molecule.moleculeNameObject = EtiquetteChimie.Creer("MoleculeName").gameObject;   // nom cherché par le nettoyage
+            molecule.moleculeNameObject = EtiquetteChimie.CreerAvecFond("MoleculeName", 1).gameObject;   // nom cherché par le nettoyage
 
         var texte = molecule.moleculeNameObject.GetComponent<TextMeshPro>();
         texte.text = EtiquetteChimie.TexteMolecule(molecule.atoms.Select(ElementDe), LiaisonsLibres(molecule));

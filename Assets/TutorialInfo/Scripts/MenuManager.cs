@@ -111,6 +111,7 @@ public class MenuManager : MonoBehaviour
         }
         CreerBoutonsMenu();
         BrancherBoutonsMenus();
+        racinesDuDecor = new HashSet<GameObject>(gameObject.scene.GetRootGameObjects());
 
         // Par défaut, on commence en mode neutre. Aucune interaction n'est possible
         // tant qu'un bouton du menu n'est pas cliqué.
@@ -340,7 +341,7 @@ public class MenuManager : MonoBehaviour
     bool PreparerActivite(EAppMode mode, EBondType type)
     {
         bool reprise = enPause && !defisEnPause && modeAvantPause == mode && (mode != EAppMode.Bonding_AtomSelection || typeAvantPause == type);
-        if (Defis.Actif) Defis.Arreter();   // une autre activité termine les défis
+        if (Defis.Ouvert) Defis.Arreter();   // une autre activité termine les défis (ou ferme le choix du niveau)
         defisEnPause = false;
         enPause = false;
         if (!reprise) NettoyerScene();
@@ -351,6 +352,49 @@ public class MenuManager : MonoBehaviour
     {
         if (menuRoot != null) menuRoot.SetActive(false);
         if (liaisonSubMenu != null) liaisonSubMenu.SetActive(false);
+        RemontrerActivite();   // le menu se ferme : ce que la pause avait masqué réapparaît (ou va être effacé)
+    }
+
+    // ---------- Pendant la pause, l'activité disparaît ----------
+    // Les atomes, la bannière du défi, l'équation, les fiches… restaient affichés derrière le menu et le cachaient en
+    // partie. À la pause, tout ce qui a été créé pendant l'activité est masqué (rendu coupé, plus attrapable) ;
+    // rien n'est détruit, et tout revient à l'identique à la reprise.
+    HashSet<GameObject> racinesDuDecor = new HashSet<GameObject>();   // la scène au lancement : décor, joueur, menus
+    static readonly string[] JamaisMasques = { "Corbeille" };
+    readonly List<Renderer> rendusMasques = new List<Renderer>();
+    readonly List<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable> interactionsCoupees = new List<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable>();
+
+    /// <summary>Nombre d'éléments masqués par la pause en ce moment (pour les tests).</summary>
+    public int ElementsMasques => rendusMasques.Count(r => r != null);
+
+    void MasquerActivite()
+    {
+        RemontrerActivite();
+        var racines = gameObject.scene.GetRootGameObjects()
+            .Where(g => g.activeInHierarchy && !racinesDuDecor.Contains(g) && !JamaisMasques.Contains(g.name)
+                        && g.GetComponentInChildren<Camera>() == null
+                        && g.GetComponentInChildren<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractor>() == null)
+            .ToList();
+        if (atomManager != null)
+            foreach (var a in atomManager.GetActiveAtoms())
+                if (a != null && !racines.Contains(a)) racines.Add(a);
+        foreach (var g in racines)
+        {
+            if (menuRoot != null && (g == menuRoot || menuRoot.transform.IsChildOf(g.transform))) continue;
+            if (liaisonSubMenu != null && (g == liaisonSubMenu || liaisonSubMenu.transform.IsChildOf(g.transform))) continue;
+            foreach (var r in g.GetComponentsInChildren<Renderer>())
+                if (r.enabled) { r.enabled = false; rendusMasques.Add(r); }
+            foreach (var i in g.GetComponentsInChildren<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable>())
+                if (i.enabled) { i.enabled = false; interactionsCoupees.Add(i); }
+        }
+    }
+
+    void RemontrerActivite()
+    {
+        foreach (var r in rendusMasques) if (r != null) r.enabled = true;
+        foreach (var i in interactionsCoupees) if (i != null) i.enabled = true;
+        rendusMasques.Clear();
+        interactionsCoupees.Clear();
     }
 
     void FaireClignoter(EBondType type)
@@ -376,7 +420,7 @@ public class MenuManager : MonoBehaviour
     }
 
     string NomActivite(EAppMode mode, EBondType type) =>
-        defisEnPause ? $"Défis (défi {Defis.Index + 1})" :
+        defisEnPause ? $"Défis, {Defis.NomNiveau} (défi {Defis.Index + 1})" :
         mode == EAppMode.AtomVisualization ? "Visualiser un atome" :
         type == EBondType.Covalent ? "Liaison covalente" : type == EBondType.Ionic ? "Liaison ionique" :
         type == EBondType.Reaction ? "Réactions chimiques" : "Liaison hydrogène";
@@ -612,6 +656,7 @@ public class MenuManager : MonoBehaviour
             return;
         }
 
+        if (Defis.Ouvert && !Defis.Actif) Defis.Arreter();   // choix du niveau ou panneau enseignant : rien à mettre en pause, il se referme
         enPause = currentMode != EAppMode.None;
         defisEnPause = enPause && Defis.Actif;
         modeAvantPause = currentMode;
@@ -619,6 +664,7 @@ public class MenuManager : MonoBehaviour
         ArreterClignotement();
         if (menuRoot != null) menuRoot.SetActive(true);
         SetMode(EAppMode.None);
+        if (enPause) MasquerActivite();
         // Petit bandeau collé sous le menu (et non plus un grand panneau entre le joueur et le menu)
         MontrerBandeauPause(enPause ? NomActivite(modeAvantPause, typeAvantPause) : null);
     }

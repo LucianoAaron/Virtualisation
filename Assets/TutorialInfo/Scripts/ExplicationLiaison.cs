@@ -15,6 +15,7 @@ public static class ExplicationLiaison
     public static Explication? Derniere { get; private set; }
     public static Transform Racine => panneau != null && panneau.gameObject.activeSelf ? panneau.transform : null;
     public static float DernierRecouvrement => panneau != null ? panneau.DernierRecouvrement : 0f;
+    public static PanneauFlottant Panneau => panneau;
 
     public static void Afficher(Explication e, Vector3 position)
     {
@@ -53,6 +54,7 @@ public static class ExplicationLiaison
             foreach (var p in am.EmplacementsApparition()) zones.Add((p, 0.18f, Poids(rang++)));
         }
         zones.AddRange(ReactionsChimiques.ZonesAGarderVisibles());
+        zones.AddRange(FondEtiquette.Zones());   // bannière du défi, équation, noms des molécules…
         return zones;
     }
 

@@ -82,6 +82,10 @@ public class PanneauFlottant : MonoBehaviour
         return t;
     }
 
+    /// <summary>Un mur ou un meuble occupe cette place (les boutons du panneau lui-même ne comptent pas).</summary>
+    bool Bloque(Vector3 pos, Vector3 demi, Quaternion rot) =>
+        Physics.OverlapBox(pos, demi, rot, ~0, QueryTriggerInteraction.Ignore).Any(c => !c.transform.IsChildOf(transform));
+
     // ---------- Contenu et mise en page ----------
 
     /// <summary>Remplit le panneau et recalcule sa hauteur. Le grand repère s'élargit selon son texte.</summary>
@@ -158,7 +162,7 @@ public class PanneauFlottant : MonoBehaviour
                     var rot = Quaternion.LookRotation(regard.sqrMagnitude > 1e-4f ? regard : vers, Vector3.up);
 
                     // Dans un mur, un meuble ou un autre objet du labo : impossible
-                    if (Physics.CheckBox(pos, new Vector3(l / 2f, h / 2f, 0.02f), rot, ~0, QueryTriggerInteraction.Ignore))
+                    if (Bloque(pos, new Vector3(l / 2f, h / 2f, 0.02f), rot))
                         continue;
 
                     float recouvrement = tableau.HasValue ? Recouvrement(oeil, vers, pos, rot, tableau.Value) : 0f;
@@ -212,7 +216,7 @@ public class PanneauFlottant : MonoBehaviour
                 Vector3 pos = oeil + dir * d;
                 pos.y = Mathf.Max(oeil.y + dy, HauteurMinBas + h / 2f);
                 var rot = Quaternion.LookRotation(dir, Vector3.up);
-                if (Physics.CheckBox(pos, new Vector3(l / 2f, h / 2f, 0.02f), rot, ~0, QueryTriggerInteraction.Ignore))
+                if (Bloque(pos, new Vector3(l / 2f, h / 2f, 0.02f), rot))
                 {
                     bloques++;
                     continue;   // dans un mur ou un meuble
@@ -247,7 +251,8 @@ public class PanneauFlottant : MonoBehaviour
     }
 
     /// <summary>
-    /// Zones (sphères) situées derrière le panneau et dont la silhouette, vue de l'œil, touche le panneau.
+    /// Zones (sphères) dont la silhouette, vue de l'œil, touche le panneau : derrière lui elles sont cachées,
+    /// devant lui elles se mélangent à son texte — dans les deux cas c'est illisible.
     /// Le panneau est projeté sur son propre plan ; chaque zone aussi, avec son rayon ramené à cette distance.
     /// Renvoie la somme de leurs poids (1 : un atome, un bouton… ; moins : un emplacement qui servira plus tard).
     /// </summary>
@@ -261,7 +266,7 @@ public class PanneauFlottant : MonoBehaviour
         foreach (var (centre, rayon, poids) in zones)
         {
             float profondeur = Vector3.Dot(centre - oeil, normale);
-            if (profondeur <= distPlan) continue;   // devant le panneau : visible
+            if (profondeur <= 0.05f) continue;   // derrière l'œil
             Vector3 surPlan = oeil + (centre - oeil) * (distPlan / profondeur) - pos;
             float r = rayon * distPlan / profondeur;
             float x = Vector3.Dot(surPlan, droite), y = Vector3.Dot(surPlan, haut);

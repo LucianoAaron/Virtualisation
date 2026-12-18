@@ -63,6 +63,10 @@ public class ReactionsChimiques : MonoBehaviour
         S("NH3", new[] { "N", "H", "H", "H" }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0)),
         // Dans CO₂, la liaison C=O vaut 799 kJ/mol (745 en moyenne dans les autres molécules)
         S("CO2", new[] { "C", "O", "O" }, (0, 1, 2, 799), (0, 2, 2, 799)),
+        S("H2O2", new[] { "O", "O", "H", "H" }, (0, 1, 1, 0), (0, 2, 1, 0), (1, 3, 1, 0)),
+        S("C2H4", new[] { "C", "C", "H", "H", "H", "H" }, (0, 1, 2, 0), (0, 2, 1, 0), (0, 3, 1, 0), (1, 4, 1, 0), (1, 5, 1, 0)),
+        S("C2H6", new[] { "C", "C", "H", "H", "H", "H", "H", "H" }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0), (0, 4, 1, 0), (1, 5, 1, 0), (1, 6, 1, 0), (1, 7, 1, 0)),
+        S("CH3Cl", new[] { "C", "Cl", "H", "H", "H" }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0), (0, 4, 1, 0)),
     }.ToDictionary(s => s.formule);
 
     public static readonly Reaction[] Catalogue =
@@ -82,6 +86,15 @@ public class ReactionsChimiques : MonoBehaviour
         new Reaction { id = "ch4", nom = "Combustion du méthane",
             reactifs = new[] { (1, "CH4"), (2, "O2") }, produits = new[] { (1, "CO2"), (2, "H2O") },
             anecdote = "C'est la flamme bleue de la gazinière et du bec Bunsen du labo. Le CO<sub>2</sub> produit est un gaz à effet de serre : c'est pour cela qu'on cherche à brûler moins de gaz, de pétrole et de charbon." },
+        new Reaction { id = "h2o2", nom = "Décomposition de l'eau oxygénée",
+            reactifs = new[] { (2, "H2O2") }, produits = new[] { (2, "H2O"), (1, "O2") },
+            anecdote = "La liaison O–O de l'eau oxygénée est fragile (146 kJ/mol) : la molécule se décompose toute seule, lentement, surtout à la lumière. C'est pour cela qu'on la vend en flacon opaque. Sur une plaie, une enzyme du sang (la catalase) accélère la réaction : les bulles sont du dioxygène." },
+        new Reaction { id = "c2h4", nom = "Hydrogénation de l'éthylène",
+            reactifs = new[] { (1, "C2H4"), (1, "H2") }, produits = new[] { (1, "C2H6") },
+            anecdote = "La liaison double C=C s'ouvre et chaque carbone accueille un hydrogène. C'est ainsi que l'industrie transforme des huiles végétales liquides en margarine solide, avec un catalyseur au nickel." },
+        new Reaction { id = "ch3cl", nom = "Chloration du méthane",
+            reactifs = new[] { (1, "CH4"), (1, "Cl2") }, produits = new[] { (1, "CH3Cl"), (1, "HCl") },
+            anecdote = "Il faut de la lumière (UV) pour la lancer : elle coupe Cl<sub>2</sub> en deux atomes de chlore très réactifs. Un hydrogène du méthane est remplacé par un chlore : c'est une réaction de substitution." },
     };
 
     public static Reaction Trouver(string id) => Catalogue.FirstOrDefault(r => r.id == id);
@@ -122,7 +135,6 @@ public class ReactionsChimiques : MonoBehaviour
     bool enCours;
     float prochainControle;
     float etiquetteFixeJusqua = -1f;
-    float dernierClic = -10f;
     string messageBarre;
     float messageJusqua = -1f;
     readonly HashSet<string> realisees = new HashSet<string>();
@@ -156,10 +168,16 @@ public class ReactionsChimiques : MonoBehaviour
         var sp = instance.atomManager.SpawnPoint;
         if (instance.choisie == null)
         {
-            // La liste des réactions (même si elle n'apparaît qu'à l'image suivante) : titre et 5 boutons
+            // La liste des réactions (même si elle n'apparaît qu'à l'image suivante) : titre et deux colonnes de boutons
             Vector3 c = PositionChoix(sp);
-            yield return (c + Vector3.up * 0.1f, 0.5f, 1f);
-            yield return (c + Vector3.down * 0.5f, 0.5f, 1f);
+            float bas = 0.06f + ((Catalogue.Length + 1) / 2 - 1) * 0.21f;
+            yield return (c + Vector3.up * 0.15f, 0.5f, 1f);
+            foreach (float cote in new[] { -0.5f, 0.5f })
+            {
+                Vector3 colonne = c + sp.right * (cote * ColonneChoix);
+                yield return (colonne + Vector3.down * (bas * 0.3f), 0.45f, 1f);
+                yield return (colonne + Vector3.down * bas, 0.45f, 1f);
+            }
         }
         else
         {
@@ -284,6 +302,7 @@ public class ReactionsChimiques : MonoBehaviour
     }
 
     static Vector3 PositionChoix(Transform sp) => sp.position + Vector3.up * 0.6f + sp.forward * 0.6f;
+    const float ColonneChoix = 1.08f;   // m entre les deux colonnes de la liste des réactions
 
     /// <summary>Axe horizontal, de gauche à droite pour le joueur.</summary>
     Vector3 Droite(Vector3 depuis)
@@ -558,51 +577,13 @@ public class ReactionsChimiques : MonoBehaviour
 
     // ---------------------------------------------------------------- panneau de choix et paillasse
 
-    static Material materiauBouton;
-
-    /// <summary>Bouton à viser au rayon (ou toucher) : un pavé sombre et son texte.</summary>
-    GameObject Bouton(Transform parent, string nom, string texte, Vector3 position, Vector2 taille, float police, System.Action action)
-    {
-        if (materiauBouton == null)
-        {
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            var c = new Color(0.10f, 0.13f, 0.18f);
-            materiauBouton = new Material(shader) { color = c };
-            if (materiauBouton.HasProperty("_BaseColor")) materiauBouton.SetColor("_BaseColor", c);
-        }
-        var fond = GameObject.CreatePrimitive(PrimitiveType.Cube);   // son BoxCollider sert de cible
-        fond.name = nom;
-        fond.GetComponent<Renderer>().sharedMaterial = materiauBouton;
-        fond.transform.SetParent(parent, false);
-        fond.transform.localPosition = position;
-        fond.transform.localScale = new Vector3(taille.x, taille.y, 0.015f);
-        var t = EtiquetteChimie.Creer("Texte");
-        t.transform.SetParent(parent, false);
-        t.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-        t.alignment = TextAlignmentOptions.Center;
-        t.fontSize = police;
-        t.text = texte;
-        t.rectTransform.sizeDelta = taille;
-        t.transform.localPosition = position + Vector3.back * 0.012f;   // devant le pavé, côté joueur
-        t.transform.SetParent(fond.transform, true);
-        var bouton = fond.AddComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>();
-        bouton.selectEntered.AddListener(_ =>
-        {
-            // Deux rayons par main : un seul clic par appui
-            if (Time.unscaledTime - dernierClic < 0.3f) return;
-            dernierClic = Time.unscaledTime;
-            action();
-        });
-        return fond;
-    }
-
     void MontrerChoix()
     {
         if (atomManager == null || atomManager.SpawnPoint == null) return;
         if (panneauChoix == null)
         {
             panneauChoix = new GameObject("ChoixReaction");
-            var titre = EtiquetteChimie.Creer("Titre");
+            var titre = EtiquetteChimie.CreerAvecFond("Titre", 3);
             titre.transform.SetParent(panneauChoix.transform, false);
             titre.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             titre.alignment = TextAlignmentOptions.Center;
@@ -610,11 +591,13 @@ public class ReactionsChimiques : MonoBehaviour
             titre.rectTransform.sizeDelta = new Vector2(1.6f, 0.2f);
             titre.text = "<b>Choisis une réaction</b>\n<size=65%><color=#9FB0C8>vise une équation et appuie sur la gâchette</color></size>";
             titre.transform.localPosition = new Vector3(0f, 0.2f, 0f);
+            // Deux colonnes : la liste reste au-dessus de la paillasse
             for (int i = 0; i < Catalogue.Length; i++)
             {
                 var r = Catalogue[i];
-                Bouton(panneauChoix.transform, $"Choix_{r.id}", $"<b>{r.Squelette}</b>\n<size=65%><color=#9FB0C8>{r.nom}</color></size>",
-                       new Vector3(0f, -0.06f - i * 0.21f, 0f), new Vector2(1.0f, 0.18f), 0.4f, () => Choisir(r.id));
+                Vector3 p = new Vector3(((i % 2) - 0.5f) * ColonneChoix, -0.06f - (i / 2) * 0.21f, 0f);
+                EtiquetteChimie.Bouton(panneauChoix.transform, $"Choix_{r.id}", $"<b>{r.Squelette}</b>\n<size=65%><color=#9FB0C8>{r.nom}</color></size>",
+                       p, new Vector2(1.0f, 0.18f), 0.4f, () => Choisir(r.id));
             }
         }
         barre?.SetActive(false);
@@ -629,7 +612,7 @@ public class ReactionsChimiques : MonoBehaviour
         if (atomManager == null || atomManager.SpawnPoint == null || choisie == null) return;
         if (barre != null) Destroy(barre);   // les boutons « + » changent avec la réaction
         barre = new GameObject("Paillasse");
-        texteBarre = EtiquetteChimie.Creer("Etat");
+        texteBarre = EtiquetteChimie.CreerAvecFond("Etat", 2);
         texteBarre.transform.SetParent(barre.transform, false);
         texteBarre.rectTransform.pivot = new Vector2(0.5f, 0.5f);
         texteBarre.alignment = TextAlignmentOptions.Center;
@@ -644,11 +627,11 @@ public class ReactionsChimiques : MonoBehaviour
             if (i < kinds.Count)
             {
                 string f = kinds[i];
-                Bouton(barre.transform, $"Ajouter_{f}", $"<b>+ {Indices(f)}</b>", new Vector3(x, 0f, 0f), new Vector2(0.38f, 0.14f), 0.5f,
+                EtiquetteChimie.Bouton(barre.transform, $"Ajouter_{f}", $"<b>+ {Indices(f)}</b>", new Vector3(x, 0f, 0f), new Vector2(0.38f, 0.14f), 0.5f,
                        () => AjouterMolecule(f));
             }
             else
-                boutonAutre = Bouton(barre.transform, "AutreReaction", "Autre réaction", new Vector3(x, 0f, 0f), new Vector2(0.38f, 0.14f), 0.34f,
+                boutonAutre = EtiquetteChimie.Bouton(barre.transform, "AutreReaction", "Autre réaction", new Vector3(x, 0f, 0f), new Vector2(0.38f, 0.14f), 0.34f,
                        () => { if (MenuManager.Instance != null) MenuManager.Instance.EffacerScene(); });
         }
         // À hauteur de la taille, devant la zone des molécules, comme une paillasse de labo
@@ -683,7 +666,7 @@ public class ReactionsChimiques : MonoBehaviour
     {
         if (etiquette == null)
         {
-            etiquette = EtiquetteChimie.Creer("EtatReaction");
+            etiquette = EtiquetteChimie.CreerAvecFond("EtatReaction", 2);
             etiquette.fontSize = 0.5f;
             etiquette.rectTransform.sizeDelta = new Vector2(2.4f, 0.4f);
         }

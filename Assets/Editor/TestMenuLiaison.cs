@@ -149,8 +149,12 @@ public static class TestMenuLiaison
             for (int i = 1; i <= 3; i++) { yield return 1; Etat($"  image {i} après « Défis »"); }
             if (rayon.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)rayon, rayon.firstInteractableSelected);
             yield return 60;
-            Etat($"  1 s après « Défis » (défi actif={Defis.Actif})");
-            if (Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf) { echecs++; log.AppendLine("  ÉCHEC : un menu reste affiché pendant le défi"); }
+            Etat($"  1 s après « Défis » (choix du niveau={Defis.ChoixOuvert})");
+            if (!Defis.ChoixOuvert) { echecs++; log.AppendLine("  ÉCHEC : « Défis » doit ouvrir le choix du niveau"); }
+            if (Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf) { echecs++; log.AppendLine("  ÉCHEC : un menu reste affiché pendant le choix du niveau"); }
+            Defis.ChoisirNiveau(0); yield return 30;
+            Etat($"  niveau Collège choisi (défi actif={Defis.Actif})");
+            if (!Defis.Actif) { echecs++; log.AppendLine("  ÉCHEC : le niveau choisi doit lancer un défi"); }
             // Pause pendant le défi puis reprise par Défis
             MenuManager.Instance.ToggleMenuVisibility(); yield return 3;
             Etat("  pause pendant le défi");
@@ -181,9 +185,9 @@ public static class TestMenuLiaison
                 foreach (var r in new XRRayInteractor[] { rayon, rayonMain })
                     if (r.hasSelection) gestionnaire.SelectExit((IXRSelectInteractor)r, r.firstInteractableSelected);
                 yield return 30;
-                Etat($"  après la double sélection (défi actif={Defis.Actif})");
-                if (!Defis.Actif || Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf)
-                { echecs++; log.AppendLine("  ÉCHEC : le défi doit démarrer et aucun menu ne doit rester affiché"); }
+                Etat($"  après la double sélection (choix du niveau={Defis.ChoixOuvert})");
+                if (!Defis.ChoixOuvert || Racine("SubMenu").activeSelf || Racine("MainMenu").activeSelf)
+                { echecs++; log.AppendLine("  ÉCHEC : le choix du niveau doit s'ouvrir et aucun menu ne doit rester affiché"); }
                 MenuManager.Instance.OnQuitterClicked();
                 yield return 5;
             }

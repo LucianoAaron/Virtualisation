@@ -86,7 +86,7 @@ public class Corbeille : MonoBehaviour
         ouverture.localScale = new Vector3(Rayon * 1.8f, 0.005f, Rayon * 1.8f);
         ouverture.localPosition = Vector3.up * (Hauteur / 2f + 0.002f);
 
-        var etiquette = EtiquetteChimie.Creer("EtiquetteCorbeille");
+        var etiquette = EtiquetteChimie.CreerAvecFond("EtiquetteCorbeille", 0);
         etiquette.fontSize = 0.4f;
         etiquette.text = "<b>Corbeille</b>\n<size=70%>lâche ici un atome à retirer</size>";
         etiquette.transform.SetParent(go.transform, false);

@@ -402,30 +402,32 @@ public static class ExplicationsChimie
     }
 
     /// <summary>Panneau du début d'un défi : objectif, consigne, indice, cases utiles.</summary>
-    public static Explication Defi(int numero, int total, string objectif, string consigne, string indice, string[] elements) => new Explication
+    public static Explication Defi(string niveau, int numero, int total, string objectif, string consigne, string indice, string[] elements) => new Explication
     {
         type = "defi", couleur = new Color(1f, 0.78f, 0.34f),
         grand = $"{numero}/{total}",
         titre = $"Défi {numero}",
-        sousTitre = "mode Défis",
+        sousTitre = $"Défis · niveau {niveau}",
         corps = string.Format(Titre, "Objectif") + objectif + "\n\n" +
                 string.Format(Titre, "Comment faire") + consigne +
                 (elements.Length > 0 ? " Seules les cases utiles clignotent sur le tableau (" + string.Join(", ", elements) + ")." : "") + "\n\n" +
                 string.Format(Titre, "Indice") + indice + "\n\n" +
+                string.Format(Titre, "Score") + SpriteEtoiles.Texte(3) + " si tu réussis sans l'indice de secours (il arrive au bout de 2 minutes) " +
+                "et sans liaison refusée (2 erreurs sont permises). Une étoile de moins pour chacun.\n\n" +
                 "<color=#9FB0C8>Le jeu vérifie tout seul : dès que c'est réussi, tu passes au défi suivant. " +
                 "Bouton Menu : pause.</color>",
     };
 
-    /// <summary>Fin des défis.</summary>
-    public static Explication DefisTermines(int reussis, int total) => new Explication
+    /// <summary>Fin d'un niveau de défis : étoiles de chaque défi (meilleur score) et total.</summary>
+    public static Explication NiveauTermine(string niveau, IList<(string nom, int etoiles)> defis, int total, int max, string suite) => new Explication
     {
-        type = "defis_termines", couleur = new Color(0.49f, 0.99f, 0.54f),
-        grand = $"{reussis}/{total}",
-        titre = "Tous les défis réussis !",
-        sousTitre = "mode Défis",
-        corps = "Tu as formé des molécules (liaisons covalentes simples, doubles et triples), des composés ioniques, " +
-                "une liaison hydrogène entre deux molécules, et réalisé des réactions chimiques.\n\n" +
-                "Pour recommencer : Menu, puis Défis. Pour explorer librement : Menu, puis Réaliser liaison.",
+        type = "niveau_termine", couleur = new Color(0.49f, 0.99f, 0.54f),
+        grand = $"{total}/{max}",
+        titre = total == max ? "Score parfait !" : $"Niveau {niveau} terminé",
+        sousTitre = $"Défis · niveau {niveau}",
+        corps = string.Format(Titre, "Ton bilan") +
+                string.Join("\n", defis.Select(d => SpriteEtoiles.Texte(d.etoiles) + "  " + (d.etoiles > 0 ? d.nom : $"<color=#9FB0C8>{d.nom} (pas encore réussi)</color>"))) +
+                "\n\n" + string.Format(Titre, "Total") + $"{SpriteEtoiles.Une} {total} étoiles sur {max}\n\n" + suite,
     };
 
     // ---------------------------------------------------------------- réactions

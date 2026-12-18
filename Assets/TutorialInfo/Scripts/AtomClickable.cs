@@ -54,6 +54,12 @@ public class AtomClickable : MonoBehaviour
                     return;
                 }
             }
+            // Visualisation : seulement les éléments choisis par l'enseignant (tous par défaut)
+            else if (currentMode == MenuManager.EAppMode.AtomVisualization && !isInScene && !Enseignant.ElementAutorise(elementName))
+            {
+                Enseignant.SignalerIndisponible(this);
+                return;
+            }
             // Si on n'est ni en mode liaison, ni en mode visualisation, on ignore le clic
             else if (currentMode != MenuManager.EAppMode.AtomVisualization)
             {

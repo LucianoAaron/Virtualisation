@@ -732,10 +732,38 @@ public static class TestChantiersChimie
         Verifier(am.GetActiveAtomCount() == 0 && !ReactionsChimiques.EtincelleVisible && ReactionsChimiques.TexteEtat == "" &&
                  !ReactionsChimiques.ChoixVisible && !ReactionsChimiques.BarreVisible, "Quitter : tout est effacé");
 
-        // ================= 6. Mode Défis
-        log.AppendLine("\n-- 6. Mode Défis");
+        // Nouvelles réactions : hydrogénation de l'éthylène, chloration du méthane (réactifs déjà en bonnes proportions)
+        foreach (var (idR, produitsR) in new[] { ("c2h4", new[] { "C2H6" }), ("ch3cl", new[] { "CH3Cl", "HCl" }) })
+        {
+            menu.OnReactionsClicked(); yield return 0.8f;
+            Presser("Choix_" + idR); yield return 1.5f;
+            var reactifsR = cov.Molecules.Where(CovalentBondSystem.EstComplete).ToList();
+            if (ReactionsChimiques.Choisie == idR && reactifsR.Count == 2)
+            {
+                var x0 = reactifsR[0].atoms.First(x => x != null).gameObject;
+                var x1 = reactifsR[1].atoms.First(x => x != null).gameObject;
+                Vector3 versJoueur = Camera.main.transform.position - x0.transform.position; versJoueur.y = 0f; versJoueur.Normalize();
+                var vrx = x1.GetComponent<AtomeVR>();
+                vrx.tenuSimule = true; yield return 0.1f;
+                Tenir(x1, x0.transform.position + versJoueur * 0.7f); yield return 0.5f;
+                vrx.tenuSimule = false; Lacher(x1); yield return 0.8f;
+                bool proposeR = ReactionsChimiques.ReactionProposee == idR;
+                ReactionsChimiques.Declencher();
+                yield return 3.5f;
+                var exR = ExplicationLiaison.Derniere;
+                Verifier(proposeR && ReactionsChimiques.Realisee(idR) && MemesCles(Cles(cov), produitsR) && exR.HasValue && exR.Value.type == "reaction",
+                    $"réaction {idR} : produits {string.Join(", ", Cles(cov))}, bilan « {Plat(exR?.sousTitre ?? "")} »");
+                Apercu("reaction_" + idR, x0.transform.position + Vector3.up * 0.2f, 2.6f);
+            }
+            else Verifier(false, $"réaction {idR} : réactifs prêts ({string.Join(", ", Cles(cov))})");
+            menu.OnQuitterClicked(); yield return 0.5f;
+        }
+
+        // ================= 6. Mode Défis (niveaux et étoiles)
+        log.AppendLine("\n-- 6. Mode Défis : niveaux et étoiles");
         menu.OnQuitterClicked(); yield return 0.5f;
-        PlayerPrefs.DeleteKey("VirtualChimie.DefisReussis");
+        Defis.EffacerScores();
+        Enseignant.ToutRemettre();
         {
             var mainMenu = Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == "MainMenu" && g.scene.IsValid());
             var boutonDefis = mainMenu.transform.Find("Défis");
@@ -752,21 +780,67 @@ public static class TestChantiersChimie
             mainMenu.SetActive(false);
         }
 
+        // Le bouton Défis ouvre le choix du niveau
         menu.OnDefisClicked(); yield return 0.5f;
+        {
+            var dPanneau = GameObject.Find("ChoixNiveauDefis");
+            var dTitre = dPanneau != null ? dPanneau.transform.Find("Titre")?.GetComponent<TMPro.TextMeshPro>() : null;
+            int dSprites = 0;
+            if (dTitre != null) { dTitre.ForceMeshUpdate(); dSprites = dTitre.textInfo.characterInfo.Take(dTitre.textInfo.characterCount).Count(c => c.elementType == TMPro.TMP_TextElementType.Sprite); }
+            var dCollege = GameObject.Find("Niveau_college")?.GetComponentInChildren<TMPro.TextMeshPro>();
+            var dLycee = GameObject.Find("Niveau_lycee")?.GetComponentInChildren<TMPro.TextMeshPro>();
+            Verifier(Defis.ChoixOuvert && !Defis.Actif && dCollege != null && dLycee != null && GameObject.Find("BoutonEnseignant") != null &&
+                     Plat(dCollege.text).Contains("Collège") && Plat(dCollege.text).Contains("0/21") && Plat(dLycee.text).Contains("0/30") &&
+                     am.GetActiveAtomCount() == 0 && menu.GetCurrentMode() == MenuManager.EAppMode.None,
+                $"Défis : choix du niveau « {Plat(dCollege?.text ?? "?")} » / « {Plat(dLycee?.text ?? "?")} »");
+            Verifier(SpriteEtoiles.Pret && dSprites == 9, $"étoiles dessinées dans le texte : {dSprites} images (9 attendues : ★★★ ★★☆ ★☆☆)");
+            if (dPanneau != null) Apercu("defis_niveaux", dPanneau.transform.position, 0f);
+        }
+
+        // Menu pendant le choix du niveau : il se referme, pas de pause
+        menu.ToggleMenuVisibility(); yield return 0.3f;
+        Verifier(!Defis.ChoixOuvert && menu.TexteBandeauPause == null, "Menu pendant le choix du niveau : le choix se referme, rien en pause");
+        menu.ToggleMenuVisibility(); yield return 0.2f;
+        menu.OnDefisClicked(); yield return 0.5f;
+
+        Presser("Niveau_college"); yield return 0.5f;
         var exDefi = ExplicationLiaison.Derniere;
-        Verifier(Defis.Actif && Defis.Index == 0 && Defis.TexteBanniere.Contains("Défi 1/12") &&
-                 Clignotent(cases).SequenceEqual(new[] { "H" }) && exDefi.HasValue && exDefi.Value.type == "defi",
-            $"défi 1 lancé : bannière « {Plat(Defis.TexteBanniere)} », seules les cases {string.Join(" ", Clignotent(cases))} clignotent, consigne « {exDefi?.titre} »");
+        Verifier(Defis.Actif && Defis.NiveauCourant == 0 && Defis.Index == 0 && !Defis.ChoixOuvert && Defis.TexteBanniere.Contains("Collège · Défi 1/7") &&
+                 Plat(Defis.TexteBanniere).Contains("0/21") && Clignotent(cases).SequenceEqual(new[] { "H" }) &&
+                 exDefi.HasValue && exDefi.Value.type == "defi" && exDefi.Value.corps.Contains("Score") && exDefi.Value.sousTitre.Contains("Collège"),
+            $"niveau Collège, défi 1 lancé : bannière « {Plat(Defis.TexteBanniere)} », cases {string.Join(" ", Clignotent(cases))}, consigne « {exDefi?.titre} »");
         if (ExplicationLiaison.Racine != null) Apercu("defi_consigne", ExplicationLiaison.Racine.position, 0f);
         Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
         yield return 1.2f;
         a = am.GetActiveAtoms();
         Tenir(a[1], Pres(a[0], a[1], 0.45f)); yield return 1.5f; Lacher(a[1]);
-        Verifier(Defis.Reussi && Defis.TexteBanniere.Contains("Bravo") && Defis.NombreReussis == 1,
-            $"H₂ formé : défi réussi, bannière « {Plat(Defis.TexteBanniere)} », {Defis.NombreReussis} réussi(s) enregistré(s)");
+        Verifier(Defis.Reussi && Defis.EtoilesGagnees == 3 && Defis.Etoiles("h2") == 3 && Defis.TexteBanniere.Contains("Bravo") && Defis.TexteBanniere.Contains("score maximum"),
+            $"H₂ formé sans aide : 3 étoiles, bannière « {Plat(Defis.TexteBanniere)} »");
         Apercu("defi_reussi", a[0].transform.position + Vector3.up * 0.3f, 2.2f);
+        {
+            var ban = GameObject.Find("BanniereDefi")?.GetComponent<TMPro.TextMeshPro>();
+            var fondBan = ban != null ? ban.transform.Find("Fond") : null;
+            bool couvre = fondBan != null && fondBan.gameObject.activeSelf && fondBan.GetComponent<Renderer>().enabled &&
+                          fondBan.localScale.x > ban.textBounds.size.x && fondBan.localScale.y > ban.textBounds.size.y;
+            var nomH2 = GameObject.Find("MoleculeName");
+            Verifier(couvre && nomH2 != null && nomH2.transform.Find("Fond") != null,
+                $"cartouche sombre derrière la bannière ({(fondBan != null ? fondBan.localScale.ToString("F2") : "absent")}) et derrière le nom de la molécule");
+            // Deux étiquettes au même endroit : la moins importante monte au-dessus de l'autre
+            var cam = Camera.main;
+            Vector3 ici = cam.transform.position + cam.transform.forward * 1.5f;
+            var haute = EtiquetteChimie.CreerAvecFond("TestHaute", 2); haute.text = "Étiquette importante"; haute.fontSize = 0.5f;
+            var basse = EtiquetteChimie.CreerAvecFond("TestBasse", 0); basse.text = "Étiquette secondaire"; basse.fontSize = 0.5f;
+            foreach (var t in new[] { haute, basse }) { t.transform.position = ici; t.transform.rotation = Quaternion.LookRotation(ici - cam.transform.position); }
+            yield return 0.2f;
+            var fh = haute.GetComponent<FondEtiquette>(); var fb = basse.GetComponent<FondEtiquette>();
+            Rect rh = fh.RectEcran(cam), rb = fb.RectEcran(cam);
+            Verifier(fh.Decalage < 0.001f && fb.Decalage > 0.02f && !rh.Overlaps(rb) && rb.yMin >= rh.yMax,
+                $"étiquettes superposées : la secondaire monte de {fb.Decalage:0.000} m au-dessus de l'importante (elle : {fh.Decalage:0.000} m ; écran {rh} / {rb})");
+            Apercu("etiquettes_rangees", ici, 0f);
+            Object.Destroy(haute.gameObject); Object.Destroy(basse.gameObject);
+        }
         yield return 8.5f;
-        Verifier(Defis.Index == 1 && !Defis.Reussi && am.GetActiveAtomCount() == 0 && Defis.TexteBanniere.Contains("Défi 2/12") &&
+        Verifier(Defis.Index == 1 && !Defis.Reussi && am.GetActiveAtomCount() == 0 && Defis.TexteBanniere.Contains("Défi 2/7") && Plat(Defis.TexteBanniere).Contains("3/21") &&
                  Clignotent(cases).OrderBy(x => x).SequenceEqual(new[] { "H", "O" }),
             $"passage automatique au défi 2 : scène vide, « {Plat(Defis.TexteBanniere)} », cases {string.Join(" ", Clignotent(cases))}");
 
@@ -778,11 +852,22 @@ public static class TestChantiersChimie
         Verifier(!Defis.Reussi, "défi « eau » : former H₂ ne suffit pas");
 
         // Pause pendant un défi, puis reprise par le bouton Défis
+        var banniere = GameObject.Find("BanniereDefi");
+        bool avantPause = Montre(banniere) && a.All(Montre);
         menu.ToggleMenuVisibility(); yield return 0.3f;
+        string dPause = menu.TexteBandeauPause;
+        Verifier(avantPause && !Montre(banniere) && a.All(x => !Montre(x)) && !Montre(GameObject.Find("MoleculeName")) &&
+                 a.All(x => x.GetComponents<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable>().All(i => !i.enabled)) && menu.ElementsMasques > 0,
+            $"pause pendant le défi : bannière, atomes et étiquettes masqués ({menu.ElementsMasques} éléments), atomes non attrapables");
+        if (banniere != null) Apercu("defi_pause", banniere.transform.position, 0f);
         menu.OnDefisClicked(); yield return 0.3f;
+        Verifier(Montre(banniere) && a.All(Montre) && menu.ElementsMasques == 0 &&
+                 a.All(x => x.GetComponents<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable>().All(i => i.enabled)),
+            "reprise du défi : bannière et atomes réapparaissent, de nouveau attrapables");
         Verifier(Defis.Actif && Defis.Index == 1 && am.GetActiveAtomCount() == 2 && menu.GetCurrentMode() == MenuManager.EAppMode.Bonding_AtomSelection &&
+                 !Defis.ChoixOuvert && dPause != null && dPause.Contains("Défis, Collège (défi 2)") &&
                  Clignotent(cases).OrderBy(x => x).SequenceEqual(new[] { "H", "O" }),
-            $"Menu puis Défis : on retrouve le défi 2 et ses atomes ({am.GetActiveAtomCount()})");
+            $"Menu (« {Plat(dPause ?? "")} ») puis Défis : on retrouve le défi 2 et ses atomes ({am.GetActiveAtomCount()})");
 
         // Bloqué depuis 2 minutes : 2e indice et bouton « Passer ce défi »
         Verifier(!Defis.PasserPropose, "pas de bouton « Passer » au début du défi");
@@ -792,48 +877,40 @@ public static class TestChantiersChimie
         var boutonPasser = GameObject.Find("BoutonPasserDefi");
         if (boutonPasser != null) Apercu("defi_passer", boutonPasser.transform.position, 1.4f);
         Defis.Passer(); yield return 0.3f;
-        Verifier(Defis.Index == 2 && !Defis.Reussi && !Defis.PasserPropose && Defis.TexteBanniere.Contains("Défi 3/12") && Defis.NombreReussis == 1,
-            $"« Passer » : défi 3 lancé sans valider le 2 (« {Plat(Defis.TexteBanniere)} »)");
+        Verifier(Defis.Index == 2 && !Defis.Reussi && !Defis.PasserPropose && Defis.TexteBanniere.Contains("Défi 3/7") && Defis.Etoiles("h2o") == 0,
+            $"« Passer » : défi 3 lancé sans valider le 2, 0 étoile (« {Plat(Defis.TexteBanniere)} »)");
 
-        // Défi ionique : MgCl₂
-        Defis.AllerA(menu, 7); yield return 0.5f;
-        Cliquer(cases, "Magnesium"); Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore");
-        yield return 1.2f;
-        a = am.GetActiveAtomCount() == 3 ? am.GetActiveAtoms() : a;
-        if (am.GetActiveAtomCount() == 3)
-        {
-            Tenir(a[1], Pres(a[0], a[1], 0.4f)); yield return 5f; Lacher(a[1]);
-            Verifier(!Defis.Reussi, "MgCl : pas encore réussi (Mg⁺ n'est pas stable)");
-            Tenir(a[2], Pres(a[0], a[2], 0.4f)); yield return 5f; Lacher(a[2]);
-            Verifier(Defis.Reussi, $"défi 8 (MgCl₂) réussi : « {Plat(Defis.TexteBanniere)} »");
-        }
-        else Verifier(false, $"défi MgCl₂ : 3 atomes apparus ({am.GetActiveAtomCount()})");
-
-        // Défi 10 : liaison hydrogène
-        Defis.AllerA(menu, 9); yield return 0.5f;
-        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
-        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        // Défi 3 (CH₄) avec l'indice de secours et 3 liaisons refusées : 1 étoile
+        Defis.SimulerErreurs(3); Defis.SimulerAttente(130f); yield return 0.3f;
+        Cliquer(cases, "Carbone");
+        for (int i = 0; i < 4; i++) Cliquer(cases, "Hydrogen");
         yield return 1.2f;
         a = am.GetActiveAtoms();
-        if (a.Count == 6)
+        if (a.Count == 5)
         {
-            foreach (var (c, x) in new[] { (a[0], a[1]), (a[0], a[2]), (a[3], a[4]), (a[3], a[5]) })
-            { Tenir(x, Pres(c, x, 0.42f)); yield return 1.2f; Lacher(x); }
-            var vr = a[3].GetComponent<AtomeVR>();
-            vr.tenuSimule = true; yield return 0.1f;
-            Tenir(a[3], a[1].transform.position + (a[1].transform.position - a[0].transform.position).normalized * 0.5f);
-            yield return 1f;
-            vr.tenuSimule = false; Lacher(a[3]);
-            Verifier(Defis.Reussi, $"défi 10 (liaison hydrogène) réussi : « {Plat(Defis.TexteBanniere)} »");
-            yield return 8.5f;
-            Verifier(Defis.Index == 10 && Defis.TexteBanniere.Contains("Défi 11/12") && Clignotent(cases).Count == 0 &&
-                     menu.GetCurrentBondType() == MenuManager.EBondType.Reaction && ReactionsChimiques.Choisie == "eau" &&
-                     MemesCles(Cles(cov), "H2", "O2") && GameObject.Find("AutreReaction") == null,
-                $"défi 11 (réaction) lancé : « {Plat(Defis.TexteBanniere)} », réactifs prêts ({string.Join(", ", Cles(cov))}), pas de bouton « Autre réaction »");
+            foreach (var x in a.Skip(1)) { Tenir(x, Pres(a[0], x, 0.42f)); yield return 1.2f; Lacher(x); }
+            Verifier(Defis.Reussi && Defis.EtoilesGagnees == 1 && Defis.Etoiles("ch4") == 1 &&
+                     Plat(Defis.TexteBanniere).Contains("indice de secours") && Plat(Defis.TexteBanniere).Contains("3 liaisons refusées"),
+                $"CH₄ avec l'indice et 3 erreurs : 1 étoile (« {Plat(Defis.TexteBanniere)} »)");
+            Apercu("defi_une_etoile", a[0].transform.position + Vector3.up * 0.3f, 2.2f);
         }
-        else Verifier(false, $"défi liaison hydrogène : 6 atomes apparus ({a.Count})");
+        else Verifier(false, $"défi CH₄ : 5 atomes apparus ({a.Count})");
 
-        // Défi 11 : synthèse de l'eau (H₂ et O₂ prêts ; on ajoute un H₂, on rapproche, étincelle)
+        // Refaire H₂ avec l'indice : 2 étoiles, mais le record de 3 étoiles reste
+        Defis.AllerA(menu, 0, 0); yield return 0.5f;
+        Defis.SimulerAttente(130f); yield return 0.3f;
+        Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        Tenir(a[1], Pres(a[0], a[1], 0.45f)); yield return 1.5f; Lacher(a[1]);
+        Verifier(Defis.Reussi && Defis.EtoilesGagnees == 2 && Defis.Etoiles("h2") == 3 && Plat(Defis.TexteBanniere).Contains("record reste"),
+            $"H₂ refait avec l'indice : 2 étoiles, record de 3 gardé (« {Plat(Defis.TexteBanniere)} »)");
+
+        // Défi 6 du Collège : synthèse de l'eau (H₂ et O₂ prêts ; on ajoute un H₂, on rapproche, étincelle)
+        Defis.AllerA(menu, 0, 5); yield return 1f;
+        Verifier(Defis.TexteBanniere.Contains("Défi 6/7") && Clignotent(cases).Count == 0 && menu.GetCurrentBondType() == MenuManager.EBondType.Reaction &&
+                 ReactionsChimiques.Choisie == "eau" && MemesCles(Cles(cov), "H2", "O2") && GameObject.Find("AutreReaction") == null,
+            $"défi « synthèse de l'eau » : « {Plat(Defis.TexteBanniere)} », réactifs prêts ({string.Join(", ", Cles(cov))}), pas de bouton « Autre réaction »");
         Presser("Ajouter_H2"); yield return 0.8f;
         {
             var h2s = AtomesDe(cov, "H2");
@@ -852,15 +929,15 @@ public static class TestChantiersChimie
                 bool propose = ReactionsChimiques.ReactionProposee == "eau";
                 ReactionsChimiques.Declencher();
                 yield return 3.5f;
-                Verifier(propose && Defis.Reussi, $"défi 11 (synthèse de l'eau) réussi : « {Plat(Defis.TexteBanniere)} »");
+                Verifier(propose && Defis.Reussi && Defis.EtoilesGagnees == 3, $"synthèse de l'eau réussie : « {Plat(Defis.TexteBanniere)} »");
             }
-            else Verifier(false, $"défi 11 : 2 H₂ et 1 O₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
+            else Verifier(false, $"synthèse de l'eau : 2 H₂ et 1 O₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
         }
 
-        // Défi 12 : combustion du méthane (CH₄ et O₂ prêts ; on ajoute un O₂)
-        Defis.AllerA(menu, 11); yield return 1f;
+        // Défi 7 du Collège : combustion du méthane (CH₄ et O₂ prêts ; on ajoute un O₂), puis bilan du niveau
+        Defis.AllerA(menu, 0, 6); yield return 1f;
         Verifier(ReactionsChimiques.Choisie == "ch4" && MemesCles(Cles(cov), "CH4", "O2") && am.GetActiveAtomCount() == 7,
-            $"défi 12 : CH₄ et O₂ prêts ({string.Join(", ", Cles(cov))})");
+            $"défi « combustion du méthane » : CH₄ et O₂ prêts ({string.Join(", ", Cles(cov))})");
         Presser("Ajouter_O2"); yield return 0.8f;
         {
             var carbone = AtomesDe(cov, "CH4").FirstOrDefault();
@@ -885,19 +962,290 @@ public static class TestChantiersChimie
                 var exCh4 = ExplicationLiaison.Derniere;
                 Verifier(Defis.Reussi && MemesCles(Cles(cov), "CO2", "H2O", "H2O") && Cov(carbone).liaisonsActives == 4 &&
                          exCh4.HasValue && exCh4.Value.corps.Contains("799") && exCh4.Value.sousTitre.Contains("802"),
-                    $"défi 12 : CO₂ + 2 H₂O formés ({string.Join(", ", Cles(cov))}), bilan « {Plat(exCh4?.sousTitre ?? "")} »");
+                    $"combustion : CO₂ + 2 H₂O formés ({string.Join(", ", Cles(cov))}), bilan « {Plat(exCh4?.sousTitre ?? "")} »");
                 Apercu("reaction_methane", carbone.transform.position + Vector3.up * 0.2f, 3f);
                 yield return 8.5f;
                 var fin = ExplicationLiaison.Derniere;
-                Verifier(Defis.Termine && Defis.TexteBanniere.Contains("Dernier défi réussi") && fin.HasValue && fin.Value.type == "defis_termines",
-                    $"fin des défis : « {Plat(Defis.TexteBanniere)} »");
+                int dTotal = Defis.EtoilesNiveau(0);   // H₂ 3, eau 0, CH₄ 1, CO₂ 0, NaCl 0, synthèse 3, combustion 3
+                Verifier(Defis.Termine && dTotal == 10 && Plat(Defis.TexteBanniere).Contains("Niveau Collège terminé") && Plat(Defis.TexteBanniere).Contains("10/21") &&
+                         fin.HasValue && fin.Value.type == "niveau_termine" && fin.Value.grand == "10/21" &&
+                         Plat(fin.Value.corps).Contains("Eau H2O (pas encore réussi)") && fin.Value.corps.Contains("Lycée"),
+                    $"fin du niveau Collège : « {Plat(Defis.TexteBanniere)} », bilan {fin?.grand} « {Plat(fin?.corps ?? "")} »");
+                if (ExplicationLiaison.Racine != null) Apercu("defis_bilan", ExplicationLiaison.Racine.position, 0f);
             }
-            else Verifier(false, $"défi 12 : CH₄ et 2 O₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
+            else Verifier(false, $"combustion : CH₄ et 2 O₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
         }
 
+        // Lycée, défi 3 : HCN (liaison triple C≡N, puis H sur le carbone)
+        Defis.AllerA(menu, 1, 2); yield return 0.5f;
+        Verifier(Defis.TexteBanniere.Contains("Lycée · Défi 3/10") && Clignotent(cases).OrderBy(x => x).SequenceEqual(new[] { "C", "H", "N" }),
+            $"Lycée, défi 3 : « {Plat(Defis.TexteBanniere)} », cases {string.Join(" ", Clignotent(cases))}");
+        Cliquer(cases, "Carbone"); Cliquer(cases, "Azote"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 3)
+        {
+            Tenir(a[1], Pres(a[0], a[1], 0.42f)); yield return 1.5f; Lacher(a[1]);
+            Tenir(a[2], Pres(a[0], a[2], 0.42f)); yield return 1.5f; Lacher(a[2]);
+            Verifier(Defis.Reussi && Defis.Etoiles("hcn") == 3 && Cov(a[0]).liaisonsActives == 4, $"HCN formé : « {Plat(Defis.TexteBanniere)} »");
+            Apercu("defi_hcn", a[0].transform.position + Vector3.up * 0.2f, 1.6f);
+        }
+        else Verifier(false, $"défi HCN : 3 atomes apparus ({a.Count})");
+
+        // Piège de HCN : H lié d'abord à l'azote, puis le carbone arrive → le H passe sur le carbone, C≡N triple
+        Defis.AllerA(menu, 1, 2); yield return 0.5f;
+        Cliquer(cases, "Carbone"); Cliquer(cases, "Azote"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 3)
+        {
+            Tenir(a[2], Pres(a[1], a[2], 0.42f)); yield return 1.5f; Lacher(a[2]);
+            bool hSurN = Cov(a[1]).liaisonsActives == 1 && Cov(a[2]).liaisonsActives == 1;
+            Tenir(a[0], Pres(a[1], a[0], 0.42f)); yield return 1.5f; Lacher(a[0]);
+            yield return 1f;
+            var exHcn = ExplicationLiaison.Derniere;
+            Verifier(hSurN && Defis.Reussi && Cov(a[0]).liaisonsActives == 4 && Cov(a[1]).liaisonsActives == 3 && MemesCles(Cles(cov), "HCN") &&
+                     exHcn.HasValue && Plat(exHcn.Value.corps).Contains("quitté"),
+                $"H d'abord sur N, puis C : le H passe sur C, HCN complet ({string.Join(", ", Cles(cov))}), « {Plat(exHcn?.corps ?? "").Substring(0, System.Math.Min(160, Plat(exHcn?.corps ?? "").Length))} »");
+            Apercu("defi_hcn_reorganise", a[0].transform.position + Vector3.up * 0.2f, 1.6f);
+        }
+        else Verifier(false, $"piège HCN : 3 atomes apparus ({a.Count})");
+
+        // Lycée, défi 4 : MgCl₂
+        Defis.AllerA(menu, 1, 3); yield return 0.5f;
+        Cliquer(cases, "Magnesium"); Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore");
+        yield return 1.2f;
+        a = am.GetActiveAtomCount() == 3 ? am.GetActiveAtoms() : a;
+        if (am.GetActiveAtomCount() == 3)
+        {
+            Tenir(a[1], Pres(a[0], a[1], 0.4f)); yield return 5f; Lacher(a[1]);
+            Verifier(!Defis.Reussi, "MgCl : pas encore réussi (Mg⁺ n'est pas stable)");
+            Tenir(a[2], Pres(a[0], a[2], 0.4f)); yield return 5f; Lacher(a[2]);
+            Verifier(Defis.Reussi, $"défi MgCl₂ réussi : « {Plat(Defis.TexteBanniere)} »");
+        }
+        else Verifier(false, $"défi MgCl₂ : 3 atomes apparus ({am.GetActiveAtomCount()})");
+
+        // Lycée, défi 6 : AlCl₃
+        Defis.AllerA(menu, 1, 5); yield return 0.5f;
+        cases.First(c => ElementsChimiques.Trouver(c.elementName)?.Symbole == "Al").SelectElementFromTable();
+        Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore"); Cliquer(cases, "Chlore");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 4)
+        {
+            foreach (var x in a.Skip(1)) { Tenir(x, Pres(a[0], x, 0.4f)); yield return 5f; Lacher(x); }
+            Verifier(Defis.Reussi && Defis.Etoiles("alcl3") == 3 && Defis.ErreursDefi == 0, $"défi AlCl₃ réussi sans erreur comptée ({Defis.ErreursDefi}) : « {Plat(Defis.TexteBanniere)} »");
+        }
+        else Verifier(false, $"défi AlCl₃ : 4 atomes apparus ({a.Count})");
+
+        // Lycée, défi 7 : liaison hydrogène, puis passage à la synthèse de HCl
+        Defis.AllerA(menu, 1, 6); yield return 0.5f;
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        Cliquer(cases, "Oxygen"); Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        if (a.Count == 6)
+        {
+            foreach (var (c, x) in new[] { (a[0], a[1]), (a[0], a[2]), (a[3], a[4]), (a[3], a[5]) })
+            { Tenir(x, Pres(c, x, 0.42f)); yield return 1.2f; Lacher(x); }
+            var vr = a[3].GetComponent<AtomeVR>();
+            vr.tenuSimule = true; yield return 0.1f;
+            Tenir(a[3], a[1].transform.position + (a[1].transform.position - a[0].transform.position).normalized * 0.5f);
+            yield return 1f;
+            vr.tenuSimule = false; Lacher(a[3]);
+            Verifier(Defis.Reussi, $"défi liaison hydrogène réussi : « {Plat(Defis.TexteBanniere)} »");
+            yield return 8.5f;
+            Verifier(Defis.Index == 7 && Defis.TexteBanniere.Contains("Défi 8/10") && ReactionsChimiques.Choisie == "hcl" && MemesCles(Cles(cov), "Cl2", "H2"),
+                $"défi 8 (synthèse de HCl) lancé : « {Plat(Defis.TexteBanniere)} », réactifs prêts ({string.Join(", ", Cles(cov))})");
+        }
+        else Verifier(false, $"défi liaison hydrogène : 6 atomes apparus ({a.Count})");
+
+        // Synthèse de HCl : H₂ + Cl₂ déjà dans les bonnes proportions, on rapproche et on déclenche
+        {
+            var h2s = AtomesDe(cov, "H2");
+            var cl2s = AtomesDe(cov, "Cl2");
+            if (h2s.Count == 1 && cl2s.Count == 1)
+            {
+                Vector3 versJoueur = Camera.main.transform.position - h2s[0].transform.position; versJoueur.y = 0f; versJoueur.Normalize();
+                var vrx = cl2s[0].GetComponent<AtomeVR>();
+                vrx.tenuSimule = true; yield return 0.1f;
+                Tenir(cl2s[0], h2s[0].transform.position + versJoueur * 0.7f); yield return 0.5f;
+                vrx.tenuSimule = false; Lacher(cl2s[0]); yield return 0.8f;
+                bool propose = ReactionsChimiques.ReactionProposee == "hcl";
+                ReactionsChimiques.Declencher();
+                yield return 3.5f;
+                Verifier(propose && Defis.Reussi && MemesCles(Cles(cov), "ClH", "ClH"), $"synthèse de HCl réussie ({string.Join(", ", Cles(cov))}) : « {Plat(Defis.TexteBanniere)} »");
+            }
+            else Verifier(false, $"synthèse de HCl : H₂ et Cl₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
+        }
+
+        // Lycée, défi 9 : synthèse de l'ammoniac (N₂ + 3 H₂), puis bilan du niveau
+        Defis.AllerA(menu, 1, 8); yield return 1f;
+        Presser("Ajouter_H2"); yield return 0.8f;
+        Presser("Ajouter_H2"); yield return 0.8f;
+        {
+            var n2 = AtomesDe(cov, "N2").FirstOrDefault();
+            var h2s = AtomesDe(cov, "H2");
+            if (n2 != null && h2s.Count == 3)
+            {
+                Vector3 versJoueur = Camera.main.transform.position - n2.transform.position; versJoueur.y = 0f; versJoueur.Normalize();
+                Vector3 cote = Vector3.Cross(Vector3.up, versJoueur);
+                var cibles = new[] { n2.transform.position + cote * 0.7f, n2.transform.position - cote * 0.7f, n2.transform.position + versJoueur * 0.7f };
+                for (int i = 0; i < 3; i++)
+                {
+                    var vrx = h2s[i].GetComponent<AtomeVR>();
+                    vrx.tenuSimule = true; yield return 0.1f;
+                    Tenir(h2s[i], cibles[i]); yield return 0.5f;
+                    vrx.tenuSimule = false; Lacher(h2s[i]); yield return 0.3f;
+                }
+                yield return 0.5f;
+                bool propose = ReactionsChimiques.ReactionProposee == "nh3";
+                ReactionsChimiques.Declencher();
+                yield return 3.5f;
+                Verifier(propose && Defis.Reussi && MemesCles(Cles(cov), "H3N", "H3N"), $"synthèse de l'ammoniac réussie ({string.Join(", ", Cles(cov))}) : « {Plat(Defis.TexteBanniere)} »");
+            }
+            else Verifier(false, $"synthèse de l'ammoniac : N₂ et 3 H₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
+        }
+
+        // Lycée, défi 10 : décomposition de l'eau oxygénée (2 H₂O₂ → 2 H₂O + O₂), puis bilan du niveau
+        Defis.AllerA(menu, 1, 9); yield return 1f;
+        Verifier(ReactionsChimiques.Choisie == "h2o2" && MemesCles(Cles(cov), "H2O2") && am.GetActiveAtomCount() == 4,
+            $"défi « eau oxygénée » : H₂O₂ prêt ({string.Join(", ", Cles(cov))})");
+        Presser("Ajouter_H2O2"); yield return 0.8f;
+        {
+            var hh = AtomesDe(cov, "H2O2");
+            if (hh.Count == 2)
+            {
+                Vector3 versJoueur = Camera.main.transform.position - hh[0].transform.position; versJoueur.y = 0f; versJoueur.Normalize();
+                var vrx = hh[1].GetComponent<AtomeVR>();
+                vrx.tenuSimule = true; yield return 0.1f;
+                Tenir(hh[1], hh[0].transform.position + versJoueur * 0.7f); yield return 0.5f;
+                vrx.tenuSimule = false; Lacher(hh[1]); yield return 0.8f;
+                bool propose = ReactionsChimiques.ReactionProposee == "h2o2";
+                ReactionsChimiques.Declencher();
+                yield return 3.5f;
+                var exH2o2 = ExplicationLiaison.Derniere;
+                Verifier(propose && Defis.Reussi && MemesCles(Cles(cov), "H2O", "H2O", "O2") && exH2o2.HasValue && exH2o2.Value.corps.Contains("146"),
+                    $"décomposition de l'eau oxygénée ({string.Join(", ", Cles(cov))}) : « {Plat(Defis.TexteBanniere)} », bilan « {Plat(exH2o2?.sousTitre ?? "")} »");
+                Apercu("reaction_h2o2", hh[0].transform.position + Vector3.up * 0.2f, 3f);
+                yield return 8.5f;
+                var fin = ExplicationLiaison.Derniere;
+                Verifier(Defis.Termine && Plat(Defis.TexteBanniere).Contains("Niveau Lycée terminé") && fin.HasValue && fin.Value.type == "niveau_termine" &&
+                         fin.Value.corps.Contains("étoiles qui manquent"),
+                    $"fin du niveau Lycée : « {Plat(Defis.TexteBanniere)} », bilan {fin?.grand}");
+            }
+            else Verifier(false, $"eau oxygénée : 2 H₂O₂ sur la paillasse ({string.Join(", ", Cles(cov))})");
+        }
+
+        // Retour au choix du niveau : scores à jour, reprise au premier défi pas encore réussi, effacement des scores
         menu.OnQuitterClicked(); yield return 0.5f;
-        Verifier(!Defis.Actif && Defis.TexteBanniere != null && !GameObject.Find("BanniereDefi"), "Quitter : fin du mode Défis, bannière masquée");
-        PlayerPrefs.DeleteKey("VirtualChimie.DefisReussis");
+        Verifier(!Defis.Ouvert && !GameObject.Find("BanniereDefi"), "Quitter : fin du mode Défis, bannière masquée");
+        menu.OnDefisClicked(); yield return 0.5f;
+        {
+            var dCollege = GameObject.Find("Niveau_college")?.GetComponentInChildren<TMPro.TextMeshPro>();
+            Verifier(dCollege != null && Plat(dCollege.text).Contains("10/21") && Plat(dCollege.text).Contains("4 réussis"),
+                $"choix du niveau à jour : « {Plat(dCollege?.text ?? "?")} »");
+        }
+        Presser("Niveau_college"); yield return 0.5f;
+        Verifier(Defis.Actif && Defis.Index == 1, $"Collège repris au premier défi pas encore réussi : défi {Defis.Index + 1} (eau)");
+        menu.ToggleMenuVisibility(); yield return 0.2f;
+        menu.OnDefisClicked(); yield return 0.3f;   // reprise du défi en cours
+        menu.OnQuitterClicked(); yield return 0.3f;
+        menu.OnDefisClicked(); yield return 0.5f;
+
+        // ================= 6 bis. Mode enseignant
+        log.AppendLine("\n-- 6 bis. Mode enseignant");
+        Enseignant.ToutRemettre();
+        Presser("BoutonEnseignant"); yield return 0.4f;
+        Verifier(Enseignant.Ouvert && !Enseignant.Deverrouille && !Defis.ChoixOuvert && GameObject.Find("Touche_5") != null,
+            "bouton « Enseignant » : clavier du code à la place du choix du niveau");
+        foreach (char ch in "0000") Enseignant.Taper(ch);
+        yield return 0.2f;
+        Verifier(!Enseignant.Deverrouille && Enseignant.Message.Contains("incorrect"), $"mauvais code : refusé (« {Enseignant.Message} »)");
+        Presser("Touche_1"); yield return 0.4f;
+        foreach (char ch in "234") Enseignant.Taper(ch);
+        yield return 0.3f;
+        Verifier(Enseignant.Deverrouille && GameObject.Find("NiveauImpose_1") != null && GameObject.Find("Defi_co2") != null && GameObject.Find("Elements_2") != null,
+            "code 1234 (touche 1 visée, puis 2-3-4) : réglages affichés");
+        { var pe = GameObject.Find("PanneauEnseignant"); if (pe != null) Apercu("enseignant_reglages", pe.transform.position, 0f); }
+        Presser("NiveauImpose_1"); yield return 0.4f;
+        Presser("Defi_co2"); yield return 0.4f;
+        Presser("Elements_1"); yield return 0.4f;
+        Verifier(Enseignant.NiveauImpose == 0 && !Enseignant.DefiPropose("co2") && Enseignant.Elements == 1 && Defis.DefisDe(0).Length == 6,
+            $"réglages : niveau Collège imposé, défi CO₂ retiré ({Defis.DefisDe(0).Length} défis), éléments du collège");
+        // On ne peut pas retirer tous les défis d'un niveau
+        foreach (var d in Defis.Niveaux[0].defis.Where(x => x.id != "co2")) Enseignant.BasculerDefi(d.id);
+        Verifier(Defis.DefisDe(0).Length == 1, $"il reste au moins un défi au Collège ({Defis.DefisDe(0).Length})");
+        foreach (var d in Defis.Niveaux[0].defis.Where(x => x.id != "co2" && !Enseignant.DefiPropose(x.id))) Enseignant.BasculerDefi(d.id);
+        Presser("FermerEnseignant"); yield return 0.5f;
+        {
+            var dCollege = GameObject.Find("Niveau_college")?.GetComponentInChildren<TMPro.TextMeshPro>();
+            Verifier(!Enseignant.Ouvert && Defis.ChoixOuvert && dCollege != null && GameObject.Find("Niveau_lycee") == null &&
+                     Plat(dCollege.text).Contains("10/18") && Plat(dCollege.text).Contains("6 défis") && Plat(dCollege.text).Contains("enseignant"),
+                $"Fermer : choix du niveau avec le seul Collège, sans CO₂ (« {Plat(dCollege?.text ?? "?")} »)");
+            var dChoix = GameObject.Find("ChoixNiveauDefis");
+            if (dChoix != null) Apercu("defis_niveau_impose", dChoix.transform.position, 0f);
+        }
+        Presser("Niveau_college"); yield return 0.5f;
+        Verifier(Defis.Actif && Defis.TexteBanniere.Contains("Défi 2/6"), $"le niveau imposé démarre : « {Plat(Defis.TexteBanniere)} »");
+
+        // Effacer les scores depuis le panneau enseignant (confirmation)
+        menu.OnQuitterClicked(); yield return 0.3f;
+        menu.OnDefisClicked(); yield return 0.5f;
+        Presser("BoutonEnseignant"); yield return 0.4f;
+        foreach (char ch in "1234") Enseignant.Taper(ch);
+        yield return 0.3f;
+        Presser("EffacerScoresEnseignant"); yield return 0.4f;
+        Verifier(Defis.EtoilesNiveau(0) == 10, "Effacer les scores : un premier appui demande confirmation");
+        Presser("EffacerScoresEnseignant"); yield return 0.4f;
+        Verifier(Defis.EtoilesNiveau(0) == 0 && Defis.EtoilesNiveau(1) == 0 && Enseignant.Message.Contains("effacés"), "second appui : scores effacés");
+
+        // Changer le code
+        Presser("ChangerCode"); yield return 0.4f;
+        foreach (char ch in "4321") Enseignant.Taper(ch);
+        yield return 0.3f;
+        Verifier(Enseignant.Code == "4321" && Enseignant.Deverrouille, "nouveau code enregistré");
+        Presser("FermerEnseignant"); yield return 0.4f;
+        menu.OnQuitterClicked(); yield return 0.5f;
+        Verifier(!Defis.Ouvert && !Enseignant.Ouvert && !GameObject.Find("ChoixNiveauDefis"), "Quitter : choix du niveau et panneau enseignant fermés");
+
+        // Éléments du collège : en visualisation, le krypton est refusé, l'oxygène accepté
+        menu.OnVisualiserAtomeClicked(); yield return 0.3f;
+        cases.First(c => ElementsChimiques.Trouver(c.elementName)?.Symbole == "Kr").SelectElementFromTable();
+        yield return 0.5f;
+        Verifier(am.GetActiveAtomCount() == 0 && Enseignant.TexteAvis != null && Plat(Enseignant.TexteAvis).Contains("pas au programme"),
+            $"visualisation : Kr refusé (« {Plat(Enseignant.TexteAvis ?? "")} »)");
+        Apercu("enseignant_element_refuse", cases.First(c => ElementsChimiques.Trouver(c.elementName)?.Symbole == "Kr").transform.position, 1.5f);
+        Cliquer(cases, "Oxygen"); yield return 0.8f;
+        Verifier(am.GetActiveAtomCount() == 1, "visualisation : O accepté");
+        menu.OnQuitterClicked(); yield return 0.5f;
+        menu.OnLiaisonCovalenteClicked(); yield return 0.6f;
+        {
+            var dClign = Clignotent(cases);
+            var dHors = dClign.Where(sy => !Enseignant.ElementAutorise(sy)).ToList();
+            Verifier(dClign.Count > 0 && dHors.Count == 0 && dClign.Contains("C") && !dClign.Contains("Br"),
+                $"liaison covalente : seules les cases du collège clignotent ({string.Join(" ", dClign)})");
+        }
+        menu.OnQuitterClicked(); yield return 0.5f;
+        Enseignant.ToutRemettre();
+
+        // ================= 6 ter. Fiches : plus de bouton « Écouter » (pas de synthèse vocale sur le Quest)
+        log.AppendLine("\n-- 6 ter. Fiches sans lecture à voix haute");
+        menu.OnLiaisonCovalenteClicked(); yield return 0.3f;
+        Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen");
+        yield return 1.2f;
+        a = am.GetActiveAtoms();
+        Tenir(a[1], Pres(a[0], a[1], 0.45f)); yield return 1.5f; Lacher(a[1]);
+        Verifier(ExplicationLiaison.Racine != null && ExplicationLiaison.Racine.Find("Ecouter") == null, "fiche d'explication sans bouton « Écouter »");
+        menu.OnQuitterClicked(); yield return 0.5f;
+        menu.OnVisualiserAtomeClicked(); yield return 0.3f;
+        Cliquer(cases, "Oxygen"); yield return 1f;
+        {
+            var fiche = GameObject.Find("FicheElement");
+            Verifier(fiche != null && fiche.transform.Find("Ecouter") == null, "fiche d'un élément sans bouton « Écouter »");
+        }
+        menu.OnQuitterClicked(); yield return 0.5f;
+        Defis.EffacerScores();
 
         // ================= 5. Objets du labo attrapables
         log.AppendLine("\n-- 5. Objets du labo attrapables");
@@ -952,6 +1300,9 @@ public static class TestChantiersChimie
         cases.Where(c => ElementHighlighter.Instance.IsBlinking(c)).Select(c => ElementsChimiques.Trouver(c.elementName)?.Symbole ?? c.elementName).ToList();
 
     static void Cliquer(List<AtomClickable> cases, string nom) => cases.First(c => c.elementName == nom).SelectElementFromTable();
+
+    /// <summary>Au moins un rendu actif (objet visible).</summary>
+    static bool Montre(GameObject g) => g != null && g.activeInHierarchy && g.GetComponentsInChildren<Renderer>().Any(r => r.enabled);
 
     static string Plat(string riche) => System.Text.RegularExpressions.Regex.Replace(riche, "<[^>]+>", "").Replace("\n", " / ");
 

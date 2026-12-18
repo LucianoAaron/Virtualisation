@@ -16,6 +16,7 @@ public class IndicateurValence : MonoBehaviour
     AtomController covalent;
     IonAtomController ionique;
     AtomeVR vr;
+    CovalentBondSystem systeme;
     ElementChimique element;
 
     /// <summary>Texte affiché (pour les tests).</summary>
@@ -24,9 +25,10 @@ public class IndicateurValence : MonoBehaviour
     void Start()
     {
         vr = GetComponent<AtomeVR>();
+        systeme = FindObjectOfType<CovalentBondSystem>();
         var clic = GetComponent<AtomClickable>();
         element = ElementsChimiques.Trouver(clic != null ? clic.elementName : name);
-        texte = EtiquetteChimie.Creer("IndicateurValence");
+        texte = EtiquetteChimie.CreerAvecFond("IndicateurValence", 0);
         texte.fontSize = Taille;
         texte.alignment = TextAlignmentOptions.Top;
         texte.rectTransform.pivot = new Vector2(0.5f, 1f);
@@ -53,6 +55,8 @@ public class IndicateurValence : MonoBehaviour
         if (covalent != null && covalent.enabled)
         {
             int libres = Mathf.Max(0, covalent.valence - covalent.liaisonsActives);
+            // Molécule terminée : son nom suffit, les « complet » sous chaque atome ne feraient que l'encombrer
+            if (libres == 0 && systeme != null && systeme.MoleculeDe(covalent) is Molecule m && CovalentBondSystem.EstComplete(m)) return null;
             return libres > 0
                 ? $"<color=#FFC857>{libres} liaison{(libres > 1 ? "s" : "")} possible{(libres > 1 ? "s" : "")}</color>"
                 : "<color=#7CFC8A>complet</color>";

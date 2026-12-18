@@ -137,6 +137,35 @@ public static class TestVisualisationAtomes
             if (ok) reussis++; else echecs++;
             log.AppendLine($"{(ok ? "OK   " : "ÉCHEC")} après le passage du joueur, l'atome est à {d * 100:0} cm du point d'apparition ({atome.transform.position})");
             cc.enabled = false; cc.transform.position = departRig; cc.enabled = true;
+
+            // Le joueur bute contre un obstacle bas (pied de chaise, livre posé par terre) : il reste au sol
+            var sol = cc.GetComponent<SolJoueur>();
+            var obstacle = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            obstacle.transform.localScale = new Vector3(0.8f, 0.2f, 0.4f);
+            obstacle.transform.position = new Vector3(departRig.x, departRig.y + 0.1f, departRig.z + 0.6f);
+            obstacle.transform.rotation = Quaternion.Euler(-12f, 0f, 0f);   // bord en pente : la capsule glissait dessus
+            float yMax = departRig.y;
+            for (int i = 0; i < 50; i++)
+            {
+                cc.Move(Vector3.forward * 0.04f + Physics.gravity * 0.02f * 0.02f);
+                yield return 0.02f;
+                yMax = Mathf.Max(yMax, cc.transform.position.y);
+            }
+            yield return 0.1f;
+            float dy = cc.transform.position.y - departRig.y;
+            var bouge = Object.FindObjectsOfType<UnityEngine.XR.Interaction.Toolkit.ContinuousMoveProviderBase>();
+            ok = sol != null && Mathf.Abs(dy) < 0.01f && cc.stepOffset <= SolJoueur.MarcheMax + 1e-4f && bouge.Length > 0 && bouge.All(m => m.useGravity);
+            if (ok) reussis++; else echecs++;
+            log.AppendLine($"{(ok ? "OK   " : "ÉCHEC")} contre un obstacle bas, le joueur reste au sol (écart {dy * 100:0.0} cm, monté au plus de {(yMax - departRig.y) * 100:0.0} cm avant correction ; marche {cc.stepOffset:0.00} m, gravité {string.Join("/", bouge.Select(m => m.useGravity))})");
+            Object.Destroy(obstacle);
+
+            // Un atome par terre ne soulève pas le joueur : la capsule le traverse
+            var col = atome.GetComponentInChildren<Collider>();
+            sol?.IgnorerObjets();
+            ok = col != null && Physics.GetIgnoreCollision(cc, col);
+            if (ok) reussis++; else echecs++;
+            log.AppendLine($"{(ok ? "OK   " : "ÉCHEC")} la capsule du joueur traverse les atomes et objets attrapables");
+            cc.enabled = false; cc.transform.position = departRig; cc.enabled = true;
         }
         else log.AppendLine($"(passage non testé : atome={atome != null}, CharacterController={cc != null})");
 

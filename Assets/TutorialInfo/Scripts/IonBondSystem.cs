@@ -204,9 +204,9 @@ public class IonBondSystem : MonoBehaviour
 
         for (int i = 0; i < groupes.Count; i++)
         {
-            if (i == etiquettes.Count) etiquettes.Add(EtiquetteChimie.Creer("EtiquetteIonique"));
+            if (i == etiquettes.Count) etiquettes.Add(EtiquetteChimie.CreerAvecFond("EtiquetteIonique", 1));
             var t = etiquettes[i];
-            if (t == null) { t = etiquettes[i] = EtiquetteChimie.Creer("EtiquetteIonique"); }
+            if (t == null) { t = etiquettes[i] = EtiquetteChimie.CreerAvecFond("EtiquetteIonique", 1); }
             string texte = EtiquetteChimie.TexteIonique(
                 groupes[i].ions.Select(ion => (ElementsChimiques.Trouver(ion.elementName) ?? ElementsChimiques.Trouver(ion.elementSymbol), ion.chargeFormelle)),
                 groupes[i].cristal);
@@ -268,20 +268,41 @@ public class IonBondSystem : MonoBehaviour
                 }
                 else if (!SontLies(atome1, atome2) && distance <= distanceTransfertElectron && !EnTransfert(atome1, atome2))
                 {
-                    // Le joueur colle deux atomes qui ne peuvent pas se lier : on explique pourquoi (une fois par rapprochement)
-                    if (refusSignales.Add(paire))
+                    // Le joueur colle deux atomes qui ne peuvent pas se lier : on explique pourquoi (une fois par rapprochement).
+                    // Seulement après un court contact, et pas entre deux ions d'un même cristal : un Cl qui frôle
+                    // un Cl⁻ déjà placé en allant vers l'aluminium n'est pas une erreur.
+                    if (!refusSignales.Contains(paire) && !contactsRefus.ContainsKey(paire)) contactsRefus[paire] = Time.time;
+                    else if (!refusSignales.Contains(paire) && Time.time - contactsRefus[paire] >= CovalentBondSystem.DelaiRefus &&
+                             !GroupeDe(atome1).Contains(atome2) && !AttendUnPartenaire(atome1) && !AttendUnPartenaire(atome2))
                     {
+                        refusSignales.Add(paire);
+                        contactsRefus.Remove(paire);
+                        RefusSignales++;
+                        Debug.Log($"[IonBondSystem] Refus : {atome1.elementSymbol} – {atome2.elementSymbol}");
                         Vector3 milieu = (atome1.GetNoyauPosition() + atome2.GetNoyauPosition()) * 0.5f;
                         ExplicationLiaison.Afficher(ExplicationsChimie.IoniqueImpossible(atome1, atome2), milieu);
                         RetourSensoriel.Jouer(RetourSensoriel.Evenement.Refus, milieu, atome1.gameObject, atome2.gameObject);
                     }
                 }
+                else contactsRefus.Remove(paire);
                 if (distance > distanceAttraction) refusSignales.Remove(paire);
             }
         }
     }
 
     private readonly HashSet<(int, int)> refusSignales = new HashSet<(int, int)>();
+    private readonly Dictionary<(int, int), float> contactsRefus = new Dictionary<(int, int), float>();
+    /// <summary>Rapprochements refusés depuis le lancement (comptés comme erreurs dans les défis).</summary>
+    public int RefusSignales;
+
+    /// <summary>
+    /// L'atome a juste à côté un partenaire avec qui il peut encore se lier (ex. un Cl qui attend que l'aluminium,
+    /// occupé avec un autre Cl, lui prenne un électron) : s'il touche un ion en attendant, ce n'est pas une erreur.
+    /// </summary>
+    bool AttendUnPartenaire(IonAtomController a) =>
+        atomes.Any(x => x != null && x != a && !SontLies(a, x) &&
+                        (a.PeutFormerLiaisonIonique(x) || x.PeutFormerLiaisonIonique(a)) &&
+                        Vector3.Distance(a.GetNoyauPosition(), x.GetNoyauPosition()) <= distanceAttraction);
 
     bool SontLies(IonAtomController a, IonAtomController b) =>
         liaisonsIoniques.Any(l => (l.cation == a && l.anion == b) || (l.cation == b && l.anion == a));
