@@ -73,6 +73,27 @@ public static class EtiquetteChimie
         return fond;
     }
 
+    /// <summary>Même pavé sombre qu'un bouton, mais seulement pour lire : titre, tableau, champ de saisie.</summary>
+    public static TextMeshPro Bloc(Transform parent, string nom, string texte, Vector3 position, Vector2 taille, float police,
+                                   TextAlignmentOptions alignement = TextAlignmentOptions.Center)
+    {
+        var b = Bouton(parent, nom, texte, position, taille, police, () => { });
+        Object.Destroy(b.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>());
+        return AjusterTexte(b, alignement);
+    }
+
+    /// <summary>Le texte d'un bouton rétrécit s'il dépasse (prénom long), avec une petite marge.</summary>
+    public static TextMeshPro AjusterTexte(GameObject bouton, TextAlignmentOptions alignement = TextAlignmentOptions.Center)
+    {
+        var t = bouton.GetComponentInChildren<TextMeshPro>();
+        t.alignment = alignement;
+        t.fontSizeMax = t.fontSize;
+        t.fontSizeMin = 0.1f;
+        t.enableAutoSizing = true;
+        t.margin = new Vector4(0.03f, 0.015f, 0.03f, 0.015f);
+        return t;
+    }
+
     /// <summary>Place l'étiquette au-dessus du groupe d'atomes, face au joueur.</summary>
     public static void Placer(TextMeshPro t, IEnumerable<Transform> atomes)
     {

@@ -46,11 +46,15 @@ public class Tutoriel : MonoBehaviour
     public static void SimulerAttente(float secondes) { if (Actif) instance.debutEtape = Time.time - secondes; }
     public static bool BoutonSuivantVisible => Actif && instance.boutonSuivant != null && instance.boutonSuivant.activeSelf;
 
+    /// <summary>L'élève qui a le casque l'a déjà terminé ou passé.</summary>
     public static bool Fait
     {
-        get => PlayerPrefs.GetInt(CleFait, 0) == 1;
-        set { PlayerPrefs.SetInt(CleFait, value ? 1 : 0); PlayerPrefs.Save(); }
+        get => PlayerPrefs.GetInt(Eleves.ClePour(CleFait, Eleves.Courant), 0) == 1;
+        set { PlayerPrefs.SetInt(Eleves.ClePour(CleFait, Eleves.Courant), value ? 1 : 0); PlayerPrefs.Save(); }
     }
+
+    /// <summary>Élève supprimé de la liste.</summary>
+    public static void Oublier(int eleve) => PlayerPrefs.DeleteKey(Eleves.ClePour(CleFait, eleve));
 
     /// <summary>Faut-il le lancer au démarrage de l'application ? (réglage enseignant : première fois, toujours, jamais)</summary>
     public static bool ALancerAuDemarrage =>
@@ -68,6 +72,14 @@ public class Tutoriel : MonoBehaviour
         if (!ALancerAuDemarrage) return;
         Creer();
         instance.StartCoroutine(instance.DemarrerApres(m, 1.2f));
+    }
+
+    /// <summary>Quand un élève vient de choisir son prénom : lance son tutoriel s'il le faut (même réglage qu'au démarrage).</summary>
+    public static bool LancerSiBesoin(MenuManager m)
+    {
+        if (!ALancerAuDemarrage) return false;
+        Demarrer(m);
+        return true;
     }
 
     System.Collections.IEnumerator DemarrerApres(MenuManager m, float delai)

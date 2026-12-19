@@ -64,6 +64,7 @@ public static class TestMenuLiaison
 
     static IEnumerator Scenario()
     {
+        Eleves.PourTests();
         yield return 200;   // laisser démarrer la scène (~ quelques secondes en mode batch)
         var gestionnaire = Object.FindObjectOfType<XRInteractionManager>();
         var rayon = Resources.FindObjectsOfTypeAll<XRRayInteractor>().First(r => r.gameObject.scene.IsValid() && r.name == "Ray Interactor" && r.transform.parent.name == "Right Controller");

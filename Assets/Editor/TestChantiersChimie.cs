@@ -94,6 +94,7 @@ public static class TestChantiersChimie
 
     static IEnumerator Scenario()
     {
+        Eleves.PourTests();   // liste d'élèves vide et séparée de la vraie
         yield return 2f;
         var menu = MenuManager.Instance;
         var am = Object.FindObjectOfType<AtomManager>();
@@ -1361,6 +1362,128 @@ public static class TestChantiersChimie
             Defis.Arreter();
         }
         menu.OnQuitterClicked(); yield return 0.5f;
+
+        // ================= 8. Profils d'élèves
+        log.AppendLine("\n-- 8. Profils d'élèves");
+        Enseignant.ToutRemettre();
+        Defis.EffacerScores();
+        Tutoriel.Fait = true;   // l'invité a déjà vu le tutoriel
+        int IdEleve(string nom) => Eleves.Liste.FirstOrDefault(e => e.nom == nom)?.id ?? -1;
+        string TexteDe(string nom) => Plat(GameObject.Find(nom)?.GetComponentInChildren<TMPro.TextMeshPro>()?.text ?? "?");
+        menu.OnDefisClicked(); yield return 0.5f;
+        Verifier(Defis.ChoixOuvert && GameObject.Find("BoutonEleve") == null && GameObject.Find("BoutonEnseignant") != null, "sans liste d'élèves : rien ne change pour l'élève");
+        Presser("BoutonEnseignant"); yield return 0.4f;
+        foreach (char ch in "1234") Enseignant.Taper(ch);
+        yield return 0.4f;
+        Apercu("eleves_reglages", GameObject.Find("PanneauEnseignant").transform.position, 0f);
+        Presser("GererEleves"); yield return 0.4f;
+        Presser("AjouterEleve"); yield return 0.4f;
+        Presser("ValiderNom"); yield return 0.4f;
+        Verifier(Eleves.Nombre == 0 && Enseignant.Message.Contains("Écris"), $"prénom vide refusé (« {Enseignant.Message} »)");
+        Presser("Lettre_L"); yield return 0.4f;
+        Presser("Lettre_É"); yield return 0.4f;
+        Presser("Lettre_B"); yield return 0.4f;
+        Presser("CorrigerNom"); yield return 0.4f;
+        Presser("Lettre_A"); yield return 0.4f;
+        Verifier(Enseignant.NomSaisi == "Léa" && Enseignant.Message == "", $"clavier : L, É, B, Corriger, A donne « {Enseignant.NomSaisi} »");
+        Apercu("eleves_clavier", GameObject.Find("PanneauEnseignant").transform.position, 0f);
+        Presser("ValiderNom"); yield return 0.4f;
+        foreach (char ch in "JEAN--MARC") Enseignant.TaperLettre(ch);
+        Verifier(Enseignant.NomSaisi == "Jean-Marc", $"on enchaîne sur le prénom suivant, majuscules automatiques (« {Enseignant.NomSaisi} »)");
+        Presser("ValiderNom"); yield return 0.4f;
+        foreach (char ch in "LÉA") Enseignant.TaperLettre(ch);
+        Presser("ValiderNom"); yield return 0.4f;
+        Verifier(Eleves.Nombre == 2 && Enseignant.Message.Contains("déjà"), $"prénom en double refusé (« {Enseignant.Message} »)");
+        for (int k = 0; k < 3; k++) { Presser("CorrigerNom"); yield return 0.4f; }
+        foreach (char ch in "INÈS") Enseignant.TaperLettre(ch);
+        Presser("ValiderNom"); yield return 0.4f;
+        Presser("FinirNom"); yield return 0.4f;
+        typeof(Eleves).GetField("registre", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, null);   // comme après un redémarrage
+        Verifier(Eleves.Liste.Select(e => e.nom).SequenceEqual(new[] { "Inès", "Jean-Marc", "Léa" }), $"liste relue du casque, par ordre alphabétique : {string.Join(", ", Eleves.Liste.Select(e => e.nom))}");
+        Verifier(TexteDe("Eleve_" + IdEleve("Léa")).Contains("0/21"), $"tableau de l'enseignant : « {TexteDe("Eleve_" + IdEleve("Léa"))} »");
+        Presser("RetourReglages"); yield return 0.4f;
+        Presser("FermerEnseignant"); yield return 0.5f;
+        Verifier(ChoixEleve.Ouvert && !Defis.ChoixOuvert && GameObject.Find("ChoixEleve_" + IdEleve("Inès")) != null, "avec une liste : « Qui es-tu ? » avant le choix du niveau");
+        Apercu("eleves_choix", GameObject.Find("PanneauChoixEleve").transform.position, 0f);
+
+        // Léa : son tutoriel, puis un défi à son nom
+        Presser("ChoixEleve_" + IdEleve("Léa")); yield return 0.6f;
+        Verifier(Eleves.Courant == IdEleve("Léa") && Tutoriel.Actif && !ChoixEleve.Ouvert && !Defis.Ouvert, "Léa n'a jamais fait le tutoriel : il se lance pour elle, même si l'invité l'a déjà fait");
+        Presser("TutoPasser"); yield return 0.5f;
+        menu.OnDefisClicked(); yield return 0.5f;
+        Verifier(Defis.ChoixOuvert && TexteDe("BoutonEleve").Contains("Léa"), $"Défis : plus de question, bouton « {TexteDe("BoutonEleve")} »");
+        Apercu("eleves_niveaux", GameObject.Find("ChoixNiveauDefis").transform.position, 0f);
+        Defis.AllerA(menu, 0, 0); yield return 0.5f;
+        Verifier(Plat(Defis.TexteBanniere).Contains("Léa"), $"bannière du défi : « {Plat(Defis.TexteBanniere)} »");
+        Cliquer(cases, "Hydrogen"); Cliquer(cases, "Hydrogen"); yield return 1.2f;
+        a = am.GetActiveAtoms();
+        Tenir(a[1], Pres(a[0], a[1], 0.45f)); yield return 1.5f; Lacher(a[1]);
+        Verifier(Defis.Reussi && Defis.Etoiles("h2", IdEleve("Léa")) == 3 && Defis.Etoiles("h2", IdEleve("Inès")) == 0 && Defis.Etoiles("h2", Eleves.Invite) == 0,
+            "H₂ réussi : 3 étoiles pour Léa, rien pour les autres ni pour l'invité");
+        menu.OnQuitterClicked(); yield return 0.5f;
+
+        // Le casque change de main
+        menu.OnDefisClicked(); yield return 0.5f;
+        Presser("BoutonEleve"); yield return 0.4f;
+        Presser("ChoixEleve_" + IdEleve("Inès")); yield return 0.6f;
+        Verifier(Tutoriel.Actif && Defis.EtoilesNiveau(0) == 0, "Inès prend le casque : son tutoriel, aucune étoile");
+        Presser("TutoPasser"); yield return 0.5f;
+        menu.OnDefisClicked(); yield return 0.5f;
+        Presser("BoutonEleve"); yield return 0.4f;
+        Presser("ChoixEleve_" + IdEleve("Léa")); yield return 0.6f;
+        Verifier(!Tutoriel.Actif && Defis.ChoixOuvert && Defis.EtoilesNiveau(0) == 3, "Léa le reprend : pas de tutoriel, ses 3 étoiles sont là");
+
+        // Suivi par l'enseignant
+        Presser("BoutonEnseignant"); yield return 0.4f;
+        foreach (char ch in "1234") Enseignant.Taper(ch);
+        yield return 0.4f;
+        Presser("GererEleves"); yield return 0.4f;
+        int lea = IdEleve("Léa");
+        Verifier(TexteDe("Eleve_" + lea).Contains("1/7") && TexteDe("Eleve_" + lea).Contains("3/21") && TexteDe("Eleve_" + IdEleve("Inès")).Contains("0/21"),
+            $"tableau : « {TexteDe("Eleve_" + lea)} » / « {TexteDe("Eleve_" + IdEleve("Inès"))} »");
+        Apercu("eleves_tableau", GameObject.Find("PanneauEnseignant").transform.position, 0f);
+        Presser("Eleve_" + lea); yield return 0.4f;
+        Verifier(TexteDe("Detail_college").Contains("3/21") && TexteDe("Detail_lycee").Split('/').Length > 10, "détail de Léa : les étoiles défi par défi");
+        Apercu("eleves_detail", GameObject.Find("PanneauEnseignant").transform.position, 0f);
+        Presser("RenommerEleve"); yield return 0.4f;
+        foreach (char ch in " B") Enseignant.TaperLettre(ch);
+        Presser("ValiderNom"); yield return 0.4f;
+        Verifier(Eleves.Nom(lea) == "Léa B" && Defis.Etoiles("h2", lea) == 3, $"renommée « {Eleves.Nom(lea)} », étoiles gardées");
+        Presser("EffacerScoresEleve"); yield return 0.4f;
+        bool scoresGardes = Defis.Etoiles("h2", lea) == 3;
+        Presser("EffacerScoresEleve"); yield return 0.4f;
+        Verifier(scoresGardes && Defis.Etoiles("h2", lea) == 0, "effacer ses scores : au second appui seulement");
+        Presser("SupprimerEleve"); yield return 0.4f;
+        bool toujoursLa = Eleves.Nombre == 3;
+        Presser("SupprimerEleve"); yield return 0.4f;
+        Verifier(toujoursLa && Eleves.Nombre == 2 && !Eleves.Choisi && Eleves.Courant == Eleves.Invite, "supprimer : au second appui ; le casque redemandera qui joue");
+        Verifier(Eleves.Ajouter("Léa", out _).id != lea, "une nouvelle Léa ne reprend pas le numéro de l'ancienne");
+
+        // Grande classe : plusieurs pages
+        for (int k = 0; k < 20; k++) Eleves.Ajouter("Zoé " + (char)('A' + k), out _);
+        Presser("RetourReglages"); yield return 0.4f;
+        Presser("GererEleves"); yield return 0.4f;
+        Presser("PageSuivante"); yield return 0.4f;
+        Verifier(GameObject.Find("PagePrecedente") != null && GameObject.Find("PageSuivante") != null && GameObject.Find("Eleve_" + IdEleve("Inès")) == null, "23 élèves : tableau de l'enseignant sur 3 pages");
+        Apercu("eleves_tableau_plein", GameObject.Find("PanneauEnseignant").transform.position, 0f);
+        menu.OnQuitterClicked(); yield return 0.5f;
+
+        // Au lancement de l'application
+        var menuPrincipal = Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == "MainMenu" && g.scene.IsValid());
+        ChoixEleve.AuLancement(menu); yield return 0.4f;
+        Verifier(ChoixEleve.Ouvert && !menuPrincipal.activeSelf, "au lancement : « Qui es-tu ? », menu caché");
+        Apercu("eleves_choix_plein", GameObject.Find("PanneauChoixEleve").transform.position, 0f);
+        Presser("ElevesSuivants"); yield return 0.4f;
+        Verifier(GameObject.Find("ChoixEleve_" + IdEleve("Zoé T")) != null && GameObject.Find("ElevesSuivants") == null, "« Suivants » : deuxième page de prénoms");
+        Presser("ElevesPrecedents"); yield return 0.4f;
+        Presser("ChoixEleve_" + IdEleve("Inès")); yield return 0.5f;
+        Verifier(!ChoixEleve.Ouvert && !Tutoriel.Actif && menuPrincipal.activeSelf && Eleves.Courant == IdEleve("Inès"), "Inès a déjà vu le tutoriel : le menu s'affiche");
+        ChoixEleve.AuLancement(menu); yield return 0.4f;
+        menu.ToggleMenuVisibility(); yield return 0.4f;
+        Verifier(!ChoixEleve.Ouvert && menuPrincipal.activeSelf && !menu.EnPause, "bouton Menu pendant « Qui es-tu ? » : le panneau laisse la place au menu");
+        menu.OnQuitterClicked(); yield return 0.5f;
+        Eleves.PourTests();
+        Defis.EffacerScores();
 
         // ================= 5. Objets du labo attrapables
         log.AppendLine("\n-- 5. Objets du labo attrapables");

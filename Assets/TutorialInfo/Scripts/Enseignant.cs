@@ -9,9 +9,10 @@ using UnityEngine;
 ///  - niveau des défis imposé (au choix de l'élève, Collège ou Lycée) ;
 ///  - défis proposés (chaque défi peut être retiré, il en reste au moins un par niveau) ;
 ///  - éléments du tableau utilisables en visualisation et en liaison libre (tous, sélection collège, sélection lycée) ;
-///  - effacement des scores des élèves.
+///  - liste des élèves et leurs étoiles (pages dans EnseignantEleves.cs) ;
+///  - effacement des scores de tout le monde.
 /// </summary>
-public class Enseignant : MonoBehaviour
+public partial class Enseignant : MonoBehaviour
 {
     const string Prefixe = "VirtualChimie.Enseignant.";
     const string CodeParDefaut = "1234";
@@ -134,7 +135,7 @@ public class Enseignant : MonoBehaviour
 
     // ---------- Panneau ----------
 
-    enum Etape { Code, NouveauCode, Reglages }
+    enum Etape { Code, NouveauCode, Reglages, Eleves, NomEleve, DetailEleve }
 
     static Enseignant instance;
     GameObject panneau;
@@ -183,7 +184,7 @@ public class Enseignant : MonoBehaviour
     /// <summary>Une touche du clavier : chiffre, « C » pour corriger. Le code est vérifié au 4e chiffre.</summary>
     public static void Taper(char touche)
     {
-        if (!Ouvert || instance.etape == Etape.Reglages) return;
+        if (!Ouvert || (instance.etape != Etape.Code && instance.etape != Etape.NouveauCode)) return;
         var i = instance;
         if (touche == 'C') { if (i.saisie.Length > 0) i.saisie = i.saisie.Substring(0, i.saisie.Length - 1); }
         else if (char.IsDigit(touche) && i.saisie.Length < 4) i.saisie += touche;
@@ -207,6 +208,9 @@ public class Enseignant : MonoBehaviour
     {
         foreach (Transform t in panneau.transform) Destroy(t.gameObject);
         if (etape == Etape.Reglages) ConstruireReglages();
+        else if (etape == Etape.Eleves) ConstruireEleves();
+        else if (etape == Etape.NomEleve) ConstruireNom();
+        else if (etape == Etape.DetailEleve) ConstruireDetail();
         else ConstruireClavier();
     }
 
@@ -223,7 +227,7 @@ public class Enseignant : MonoBehaviour
         return t;
     }
 
-    void Bouton(string nom, string texte, Vector3 position, Vector2 taille, float police, System.Action action) =>
+    GameObject Bouton(string nom, string texte, Vector3 position, Vector2 taille, float police, System.Action action) =>
         EtiquetteChimie.Bouton(panneau.transform, nom, texte, position, taille, police, action);
 
     void ConstruireClavier()
@@ -252,6 +256,9 @@ public class Enseignant : MonoBehaviour
         Texte("Titre", "<b>Mode enseignant</b>\n<size=60%><color=#9FB0C8>réglages gardés dans ce casque" +
                        (message.Length > 0 ? $" · <color=#7CFC8A>{message}</color>" : "") + "</color></size>",
               new Vector3(0f, 0.72f, 0f), 0.5f, new Vector2(2.2f, 0.3f));
+
+        Bouton("GererEleves", $"<color=#FFC857><b>Élèves ({Eleves.Nombre})</b></color>", new Vector3(0.95f, 0.7f, 0f), new Vector2(0.5f, 0.14f), 0.36f,
+               () => { pageEleves = 0; AllerPage(Etape.Eleves); });
 
         // Niveau imposé
         Texte("LibelleNiveau", "Niveau des défis", new Vector3(0f, 0.52f, 0f), 0.32f, new Vector2(2f, 0.1f));
@@ -300,7 +307,7 @@ public class Enseignant : MonoBehaviour
 
         // Actions
         float yBas = -0.15f - 7 * 0.105f - 0.04f;
-        Bouton("EffacerScoresEnseignant", confirmerEffacement ? "<color=#FF8A80>Sûr ? Appuie encore</color>" : "Effacer les scores",
+        Bouton("EffacerScoresEnseignant", confirmerEffacement ? "<color=#FF8A80>Sûr ? Appuie encore</color>" : Eleves.Nombre > 0 ? "Effacer tous les scores" : "Effacer les scores",
                new Vector3(-0.62f, yBas, 0f), new Vector2(0.56f, 0.12f), 0.3f, () =>
                {
                    if (!confirmerEffacement) { confirmerEffacement = true; Construire(); return; }

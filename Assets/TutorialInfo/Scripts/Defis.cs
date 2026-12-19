@@ -132,7 +132,7 @@ public class Defis : MonoBehaviour
     public static bool Actif => instance != null && instance.indexCourant >= 0;
     /// <summary>Le panneau de choix du niveau est affiché.</summary>
     public static bool ChoixOuvert => instance != null && instance.panneauNiveaux != null && instance.panneauNiveaux.activeSelf;
-    public static bool Ouvert => Actif || ChoixOuvert || Enseignant.Ouvert;
+    public static bool Ouvert => Actif || ChoixOuvert || Enseignant.Ouvert || ChoixEleve.Ouvert;
     public static int Index => instance != null ? instance.indexCourant : -1;
     public static int NiveauCourant => instance != null ? instance.niveauCourant : -1;
     public static string NomNiveau => instance != null && instance.niveauCourant >= 0 ? Niveaux[instance.niveauCourant].nom : "";
@@ -153,19 +153,31 @@ public class Defis : MonoBehaviour
 
     // ---------- Scores (gardés dans le casque) ----------
 
-    /// <summary>Meilleur score d'un défi : 0 (jamais réussi) à 3 étoiles.</summary>
-    public static int Etoiles(string id) => PlayerPrefs.GetInt(PrefixeEtoiles + id, 0);
-    public static int EtoilesNiveau(int n) => DefisDe(n).Sum(d => Etoiles(d.id));
+    /// <summary>Meilleur score d'un défi pour un élève : 0 (jamais réussi) à 3 étoiles.</summary>
+    public static int Etoiles(string id, int eleve) => PlayerPrefs.GetInt(Eleves.ClePour(PrefixeEtoiles + id, eleve), 0);
+    public static int EtoilesNiveau(int n, int eleve) => DefisDe(n).Sum(d => Etoiles(d.id, eleve));
+    public static int ReussisNiveau(int n, int eleve) => DefisDe(n).Count(d => Etoiles(d.id, eleve) > 0);
     public static int EtoilesMax(int n) => 3 * DefisDe(n).Length;
-    public static int ReussisNiveau(int n) => DefisDe(n).Count(d => Etoiles(d.id) > 0);
+    // Élève qui a le casque
+    public static int Etoiles(string id) => Etoiles(id, Eleves.Courant);
+    public static int EtoilesNiveau(int n) => EtoilesNiveau(n, Eleves.Courant);
+    public static int ReussisNiveau(int n) => ReussisNiveau(n, Eleves.Courant);
 
-    /// <summary>Remet tous les scores à zéro (bouton « Effacer les scores », pour l'élève suivant).</summary>
+    /// <summary>Remet à zéro les scores de tout le monde, invité compris (bouton « Effacer les scores »).</summary>
     public static void EffacerScores()
     {
-        foreach (var d in Niveaux.SelectMany(n => n.defis)) PlayerPrefs.DeleteKey(PrefixeEtoiles + d.id);
+        EffacerScores(Eleves.Invite);
+        foreach (var e in Eleves.Liste) EffacerScores(e.id);
         PlayerPrefs.DeleteKey(AncienneCle);
         PlayerPrefs.Save();
         Debug.Log("[Defis] Scores effacés.");
+    }
+
+    /// <summary>Remet à zéro les scores d'un seul élève.</summary>
+    public static void EffacerScores(int eleve)
+    {
+        foreach (var d in Niveaux.SelectMany(n => n.defis)) PlayerPrefs.DeleteKey(Eleves.ClePour(PrefixeEtoiles + d.id, eleve));
+        PlayerPrefs.Save();
     }
 
     // ---------- Démarrer, reprendre, arrêter ----------
@@ -186,7 +198,28 @@ public class Defis : MonoBehaviour
         Arreter();
         m.EffacerScene();
         m.SetMode(MenuManager.EAppMode.None);
-        instance.MontrerNiveaux();
+        instance.MontrerEleveOuNiveaux();
+    }
+
+    /// <summary>S'il y a une liste et que personne ne s'est encore présenté : « Qui es-tu ? » avant le choix du niveau.</summary>
+    void MontrerEleveOuNiveaux()
+    {
+        if (Eleves.Nombre > 0 && !Eleves.Choisi) DemanderEleve();
+        else MontrerNiveaux();
+    }
+
+    /// <summary>« Qui es-tu ? », puis retour au choix du niveau ; un nouvel élève qui n'a pas vu le tutoriel commence par lui.</summary>
+    void DemanderEleve()
+    {
+        bool dejaChoisi = Eleves.Choisi;
+        int avant = Eleves.Courant;
+        if (panneauNiveaux != null) panneauNiveaux.SetActive(false);
+        ChoixEleve.Ouvrir(() =>
+        {
+            bool nouveau = !dejaChoisi || Eleves.Courant != avant;
+            if (nouveau && Tutoriel.LancerSiBesoin(menu)) return;
+            MontrerNiveaux();
+        });
     }
 
     /// <summary>Lance un niveau au premier défi jamais réussi, sinon au premier qui n'a pas 3 étoiles.</summary>
@@ -223,6 +256,7 @@ public class Defis : MonoBehaviour
     /// <summary>Quitte le mode Défis (autre activité choisie, ou Quitter), choix du niveau compris.</summary>
     public static void Arreter()
     {
+        ChoixEleve.Fermer();
         if (instance == null) return;
         instance.indexCourant = -1;
         instance.tempsReussite = -1f;
@@ -305,9 +339,14 @@ public class Defis : MonoBehaviour
                 $"<size=62%><color=#9FB0C8>{total} défis : {niv.resume}\n{etat}</color></size>",
                 new Vector3(0f, -0.08f - i * 0.38f, 0f), new Vector2(1.6f, 0.34f), 0.55f, () => ChoisirNiveau(n));
         }
-        Vector3 placeEnseignant = new Vector3(0f, -0.08f - proposes.Length * 0.38f + 0.08f, 0f);
+        bool profils = Eleves.Nombre > 0;
+        Vector3 placeEnseignant = new Vector3(profils ? 0.56f : 0f, -0.08f - proposes.Length * 0.38f + 0.08f, 0f);
         EtiquetteChimie.Bouton(panneauNiveaux.transform, "BoutonEnseignant", "<color=#9FB0C8>Enseignant</color>",
-            placeEnseignant, new Vector2(0.75f, 0.12f), 0.36f, OuvrirEnseignant);
+            placeEnseignant, new Vector2(profils ? 0.48f : 0.75f, 0.12f), 0.36f, OuvrirEnseignant);
+        if (profils)
+            EtiquetteChimie.AjusterTexte(EtiquetteChimie.Bouton(panneauNiveaux.transform, "BoutonEleve",
+                $"<color=#FFC857><b>{Eleves.Nom(Eleves.Courant)}</b></color>  <color=#9FB0C8>· changer d'élève</color>",
+                new Vector3(-0.26f, placeEnseignant.y, 0f), new Vector2(1.08f, 0.12f), 0.36f, DemanderEleve));
 
         if (atomManager != null && atomManager.SpawnPoint != null)
         {
@@ -324,7 +363,7 @@ public class Defis : MonoBehaviour
         if (!ChoixOuvert) return;
         Vector3 ici = instance.panneauNiveaux.transform.position;
         instance.panneauNiveaux.SetActive(false);
-        Enseignant.Ouvrir(ici, () => { if (instance != null && !Actif) instance.MontrerNiveaux(); });
+        Enseignant.Ouvrir(ici, () => { if (instance != null && !Actif) instance.MontrerEleveOuNiveaux(); });
     }
 
     // ---------- Bannière d'objectif ----------
@@ -334,7 +373,7 @@ public class Defis : MonoBehaviour
         int n = niveauCourant;
         return $"<color=#FFC857>{Niveaux[n].nom} · Défi {indexCourant + 1}/{Liste.Length}</color>  {Courant.objectif}\n" +
                (aide != null ? $"<size=70%><color=#9FB0C8>Indice : {aide}</color></size>\n" : "") +
-               $"<size=60%><color=#9FB0C8>Score du niveau : {SpriteEtoiles.Une} {EtoilesNiveau(n)}/{EtoilesMax(n)}</color></size>";
+               $"<size=60%><color=#9FB0C8>Score du niveau : {SpriteEtoiles.Une} {EtoilesNiveau(n)}/{EtoilesMax(n)}{(Eleves.Courant != Eleves.Invite ? " · " + Eleves.Nom(Eleves.Courant) : "")}</color></size>";
     }
 
     void AfficherBanniere(string texte)
@@ -400,7 +439,7 @@ public class Defis : MonoBehaviour
         recordAvant = Etoiles(Courant.id);
         if (etoilesGagnees > recordAvant)
         {
-            PlayerPrefs.SetInt(PrefixeEtoiles + Courant.id, etoilesGagnees);
+            PlayerPrefs.SetInt(Eleves.ClePour(PrefixeEtoiles + Courant.id, Eleves.Courant), etoilesGagnees);
             PlayerPrefs.Save();
         }
         Debug.Log($"[Defis] {Niveaux[niveauCourant].nom}, défi {indexCourant + 1} ({Courant.id}) réussi : {etoilesGagnees} étoile(s) " +

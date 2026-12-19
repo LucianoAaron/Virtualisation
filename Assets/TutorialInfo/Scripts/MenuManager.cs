@@ -112,7 +112,7 @@ public class MenuManager : MonoBehaviour
         CreerBoutonsMenu();
         BrancherBoutonsMenus();
         racinesDuDecor = new HashSet<GameObject>(gameObject.scene.GetRootGameObjects());
-        if (!Application.isBatchMode) Tutoriel.AuDemarrage(this);   // premier lancement (les tests le lancent eux-mêmes)
+        if (!Application.isBatchMode) ChoixEleve.AuDemarrage(this);   // « Qui es-tu ? » puis tutoriel (les tests les lancent eux-mêmes)
 
         // Par défaut, on commence en mode neutre. Aucune interaction n'est possible
         // tant qu'un bouton du menu n'est pas cliqué.
@@ -278,13 +278,14 @@ public class MenuManager : MonoBehaviour
         texte.alignment = TMPro.TextAlignmentOptions.Center;
         texte.enableWordWrapping = false;
         texte.fontSize = hauteurLigne * 13f;   // même taille apparente que « Réaliser liaison »
-        // Même gris foncé que le texte des autres boutons. Le projet est en espace linéaire : la couleur des sommets
-        // de TextMeshPro s'affiche plus claire, on donne donc directement l'équivalent linéaire (0,36 affiché).
-        texte.color = new Color(0.26f, 0.26f, 0.28f).linear;   // un peu plus foncé : à taille égale, le trait est plus fin
+        // Presque noir, et trait épaissi plus bas : avec le même gris que les autres boutons, les lettres plus fines de
+        // TextMeshPro paraissaient pâles de loin.
+        texte.color = new Color(0.12f, 0.12f, 0.14f).linear;
         // Le cadre semi-transparent du menu se dessinait par-dessus le texte (texte pâle) : le texte passe après lui
         var cadre = menuRoot.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name.StartsWith("Cadre"));
         int fileCadre = cadre != null && cadre.sharedMaterial != null ? cadre.sharedMaterial.renderQueue : 3000;
         texte.fontMaterial.renderQueue = Mathf.Max(3001, fileCadre + 1);
+        texte.fontMaterial.SetFloat(TMPro.ShaderUtilities.ID_FaceDilate, 0.15f);
         texte.rectTransform.sizeDelta = new Vector2(modele.bounds.size.x, hauteurLigne * 1.4f);
         var col = go.AddComponent<BoxCollider>();
         col.size = new Vector3(modele.bounds.size.x * 0.8f, hauteurLigne * 1.3f, 0.01f);
