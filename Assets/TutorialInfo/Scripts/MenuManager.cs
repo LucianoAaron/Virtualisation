@@ -112,6 +112,7 @@ public class MenuManager : MonoBehaviour
         CreerBoutonsMenu();
         BrancherBoutonsMenus();
         racinesDuDecor = new HashSet<GameObject>(gameObject.scene.GetRootGameObjects());
+        if (!Application.isBatchMode) Tutoriel.AuDemarrage(this);   // premier lancement (les tests le lancent eux-mêmes)
 
         // Par défaut, on commence en mode neutre. Aucune interaction n'est possible
         // tant qu'un bouton du menu n'est pas cliqué.
@@ -146,6 +147,7 @@ public class MenuManager : MonoBehaviour
                 }
                 if (b.name == "Défis") appels.Add(OnDefisClicked);
                 if (b.name == "Réactions") appels.Add(OnReactionsClicked);
+                if (b.name == "Tutoriel") appels.Add(OnTutorielClicked);
                 if (appels.Count == 0) continue;
                 string nom = b.name;
                 evenement.AddListener(args => clicsEnAttente.Add((() => appels.ForEach(a => a()), nom, CheminInteracteur(args.interactorObject))));
@@ -239,7 +241,8 @@ public class MenuManager : MonoBehaviour
         const float pas = 0.115f;   // m entre deux boutons
         CreerBouton("Réactions", rRealiser, yRealiser - pas, hauteurLigne);
         CreerBouton("Défis", rRealiser, yRealiser - 2f * pas, hauteurLigne);
-        quitter.position += Vector3.up * ((yRealiser - 3f * pas) - yQuitter);   // Quitter descend sous Défis
+        CreerBouton("Tutoriel", rRealiser, yRealiser - 3f * pas, hauteurLigne);
+        quitter.position += Vector3.up * ((yRealiser - 4f * pas) - yQuitter);   // Quitter descend sous Tutoriel
 
         // Le cadre descend jusque sous Quitter (marge de 5 cm)
         var cadre = menuRoot.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name.StartsWith("Cadre"));
@@ -360,7 +363,7 @@ public class MenuManager : MonoBehaviour
     // partie. À la pause, tout ce qui a été créé pendant l'activité est masqué (rendu coupé, plus attrapable) ;
     // rien n'est détruit, et tout revient à l'identique à la reprise.
     HashSet<GameObject> racinesDuDecor = new HashSet<GameObject>();   // la scène au lancement : décor, joueur, menus
-    static readonly string[] JamaisMasques = { "Corbeille" };
+    static readonly string[] JamaisMasques = { "Corbeille", "Tutoriel" };
     readonly List<Renderer> rendusMasques = new List<Renderer>();
     readonly List<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable> interactionsCoupees = new List<UnityEngine.XR.Interaction.Toolkit.XRBaseInteractable>();
 
@@ -459,6 +462,14 @@ public class MenuManager : MonoBehaviour
         Defis.Arreter();
         NettoyerScene();
         SetMode(EAppMode.None);
+    }
+
+    // Bouton « Tutoriel » : la prise en main, depuis le début (l'activité en cours s'arrête)
+    public void OnTutorielClicked()
+    {
+        Debug.Log("Bouton 'Tutoriel' cliqué.");
+        Defis.Arreter();
+        Tutoriel.Demarrer(this);
     }
 
     // Bouton « Défis » (créé au lancement dans le menu principal)

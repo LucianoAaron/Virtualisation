@@ -55,6 +55,7 @@ public static class ExplicationLiaison
         }
         zones.AddRange(ReactionsChimiques.ZonesAGarderVisibles());
         zones.AddRange(FondEtiquette.Zones());   // bannière du défi, équation, noms des molécules…
+        if (Tutoriel.Zone is var z && z.HasValue) zones.Add(z.Value);
         return zones;
     }
 

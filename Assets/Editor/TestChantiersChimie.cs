@@ -1171,6 +1171,8 @@ public static class TestChantiersChimie
         Presser("NiveauImpose_1"); yield return 0.4f;
         Presser("Defi_co2"); yield return 0.4f;
         Presser("Elements_1"); yield return 0.4f;
+        Presser("Tutoriel_1"); yield return 0.4f;
+        Verifier(Enseignant.TutorielAuLancement == 1 && Tutoriel.ALancerAuDemarrage, "réglage enseignant : tutoriel à chaque lancement");
         Verifier(Enseignant.NiveauImpose == 0 && !Enseignant.DefiPropose("co2") && Enseignant.Elements == 1 && Defis.DefisDe(0).Length == 6,
             $"réglages : niveau Collège imposé, défi CO₂ retiré ({Defis.DefisDe(0).Length} défis), éléments du collège");
         // On ne peut pas retirer tous les défis d'un niveau
@@ -1246,6 +1248,119 @@ public static class TestChantiersChimie
         }
         menu.OnQuitterClicked(); yield return 0.5f;
         Defis.EffacerScores();
+
+        // ================= 7. Tutoriel de prise en main
+        log.AppendLine("\n-- 7. Tutoriel de prise en main");
+        Enseignant.ToutRemettre();
+        Tutoriel.Fait = false;
+        {
+            bool premiere = Tutoriel.ALancerAuDemarrage;
+            Enseignant.TutorielAuLancement = 2; bool jamais = !Tutoriel.ALancerAuDemarrage;
+            Enseignant.TutorielAuLancement = 0; Tutoriel.Fait = true; bool dejaFait = !Tutoriel.ALancerAuDemarrage;
+            Enseignant.TutorielAuLancement = 1; bool toujours = Tutoriel.ALancerAuDemarrage;
+            Verifier(premiere && jamais && dejaFait && toujours, "lancement automatique : la 1re fois, puis plus ; « jamais » et « à chaque lancement » respectés");
+            Enseignant.ToutRemettre();
+            Tutoriel.Fait = false;
+        }
+        {
+            var mainMenu = Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == "MainMenu" && g.scene.IsValid());
+            if (!mainMenu.activeSelf) menu.ToggleMenuVisibility();
+            yield return 0.4f;
+            var bTuto = mainMenu.transform.Find("Tutoriel");
+            var quitterMenu = mainMenu.transform.Find("Quitter");
+            var defisMenu = mainMenu.transform.Find("Défis");
+            Verifier(bTuto != null && quitterMenu != null && defisMenu != null && bTuto.position.y < defisMenu.position.y && quitterMenu.position.y < bTuto.position.y,
+                "bouton « Tutoriel » dans le menu, entre « Défis » et « Quitter »");
+            Apercu("menu_tutoriel", bTuto != null ? bTuto.position : mainMenu.transform.position, 0f);
+            bTuto?.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRSimpleInteractable>().selectEntered.Invoke(new UnityEngine.XR.Interaction.Toolkit.SelectEnterEventArgs());
+            yield return 0.6f;
+            Verifier(Tutoriel.Actif && Tutoriel.Etape == 0 && !mainMenu.activeSelf && Plat(Tutoriel.Titre).Contains("Bienvenue") && Montre(Tutoriel.Panneau.gameObject),
+                $"bouton « Tutoriel » : le menu se cache, panneau « {Plat(Tutoriel.Titre ?? "")} »");
+            var cam = Camera.main;
+            Vector3 versPanneau = Tutoriel.Panneau.position - cam.transform.position;
+            Verifier(versPanneau.magnitude > 0.6f && versPanneau.magnitude < 1.1f && Vector3.Dot(versPanneau.normalized, cam.transform.forward) > 0.6f && Tutoriel.Panneau.position.y < cam.transform.position.y - 0.2f,
+                $"panneau devant le joueur, sous les yeux (à {versPanneau.magnitude:0.00} m, {cam.transform.position.y - Tutoriel.Panneau.position.y:0.00} m plus bas)");
+            Apercu("tutoriel_bienvenue", Tutoriel.Panneau.position, 0f);
+
+            Presser("TutoCommencer"); yield return 1.4f;
+            var cible = Tutoriel.CibleMarche;
+            Verifier(Tutoriel.Etape == 1 && cible.HasValue && Montre(GameObject.Find("DisqueTutoriel")) && Tutoriel.PointeFleche.HasValue,
+                $"« Commencer » : étape 1, disque vert au sol à {(cible.HasValue ? Vector3.Distance(new Vector3(cam.transform.position.x, cible.Value.y, cam.transform.position.z), cible.Value) : -1f):0.0} m, flèche au-dessus");
+            if (cible.HasValue) Apercu("tutoriel_marche", cible.Value + Vector3.up * 0.6f, 0f);
+            // Le joueur marche jusqu'au disque
+            var cc = Object.FindObjectOfType<CharacterController>();
+            Vector3 departRig = cc != null ? cc.transform.position : Vector3.zero;
+            Quaternion rotRig = cc != null ? cc.transform.rotation : Quaternion.identity;
+            if (cc != null && cible.HasValue)
+            {
+                Vector3 decalage = cam.transform.position - cc.transform.position;
+                cc.enabled = false;
+                cc.transform.position = new Vector3(cible.Value.x - decalage.x, cc.transform.position.y, cible.Value.z - decalage.z);
+                cc.enabled = true;
+            }
+            yield return 1.4f;
+            Verifier(Tutoriel.Etape == 2 && Plat(Tutoriel.Titre).Contains("Pivoter"), $"arrivé sur le disque : étape 2 « {Plat(Tutoriel.Titre ?? "")} »");
+            // Un cran de pivot au joystick droit
+            if (cc != null) cc.transform.RotateAround(cam.transform.position, Vector3.up, 30f);
+            yield return 1.4f;
+            Verifier(Tutoriel.Etape == 3, $"pivot de 30° : étape 3 (« {Plat(Tutoriel.Titre ?? "")} »)");
+            menu.ToggleMenuVisibility(); yield return 1.4f;
+            yield return 0.2f;
+            Verifier(Tutoriel.Etape == 4 && mainMenu.activeSelf && Tutoriel.PointeFleche.HasValue && Montre(Tutoriel.Panneau.gameObject),
+                "bouton Menu : le menu s'ouvre, étape 4, la flèche montre « Visualiser un atome », le panneau reste visible");
+            if (Tutoriel.PointeFleche.HasValue) Apercu("tutoriel_menu", Tutoriel.PointeFleche.Value, 0f);
+            menu.OnVisualiserAtomeClicked(); yield return 1.4f;
+            yield return 0.2f;
+            var caseH = cases.First(c => c.elementName == "Hydrogen").GetComponent<Renderer>();
+            float dFleche = Tutoriel.PointeFleche.HasValue ? Vector3.Distance(Tutoriel.PointeFleche.Value, caseH.bounds.center) : -1f;
+            Verifier(Tutoriel.Etape == 5 && dFleche > 0f && dFleche < 0.2f && Clignotent(cases).SequenceEqual(new[] { "H" }),
+                $"« Visualiser un atome » : étape 5, flèche sur la case H (à {dFleche:0.00} m), seule H clignote");
+            Apercu("tutoriel_case_h", caseH.bounds.center, 0f);
+            Cliquer(cases, "Hydrogen"); yield return 1.4f;
+            yield return 0.2f;
+            var atomeTuto = am.GetActiveAtoms().LastOrDefault();
+            Verifier(Tutoriel.Etape == 6 && atomeTuto != null && Tutoriel.PointeFleche.HasValue && Tutoriel.PointeFleche.Value.y > atomeTuto.transform.position.y,
+                "case H visée : l'atome apparaît, étape 6, flèche au-dessus de l'atome");
+            if (atomeTuto != null) Apercu("tutoriel_attraper", atomeTuto.transform.position, 0f);
+            // Le menu pendant le tutoriel : l'atome est masqué, pas le panneau du tutoriel
+            menu.ToggleMenuVisibility(); yield return 0.4f;
+            bool pausePanneau = Montre(Tutoriel.Panneau.gameObject) && !Montre(atomeTuto);
+            menu.ToggleMenuVisibility(); yield return 0.4f;
+            Verifier(pausePanneau && Montre(atomeTuto) && Tutoriel.Etape == 6, "Menu pendant le tutoriel : l'atome est masqué mais le panneau du tutoriel reste ; reprise à l'étape 6");
+            var vrTuto = atomeTuto != null ? atomeTuto.GetComponent<AtomeVR>() : null;
+            if (vrTuto != null) vrTuto.tenuSimule = true;
+            yield return 0.4f;
+            bool tenuVu = Plat(Tutoriel.Corps ?? "").Contains("Tu le tiens");
+            if (vrTuto != null) vrTuto.tenuSimule = false;
+            yield return 1.4f;
+            Verifier(tenuVu && Tutoriel.Etape == 7 && Plat(Tutoriel.Titre).Contains("Bravo") && GameObject.Find("TutoTerminer") != null,
+                $"atome attrapé (« Tu le tiens ! ») puis posé : étape 7 « {Plat(Tutoriel.Titre ?? "")} »");
+            Apercu("tutoriel_fin", Tutoriel.Panneau.position, 0f);
+            Presser("TutoTerminer"); yield return 0.5f;
+            Verifier(!Tutoriel.Actif && Tutoriel.Fait && !Tutoriel.ALancerAuDemarrage, "« Terminer » : le tutoriel se ferme et ne se relancera plus tout seul");
+            if (cc != null) { cc.enabled = false; cc.transform.SetPositionAndRotation(departRig, rotRig); cc.enabled = true; }
+        }
+        menu.OnQuitterClicked(); yield return 0.5f;
+        {
+            // « Passer » : le menu revient ; « Étape suivante » après 25 s ; les défis interrompent le tutoriel
+            Tutoriel.Fait = false;
+            Tutoriel.Demarrer(menu); yield return 0.5f;
+            Presser("TutoCommencer"); yield return 1.4f;
+            bool avantDelai = !Tutoriel.BoutonSuivantVisible;
+            Tutoriel.SimulerAttente(30f); yield return 0.3f;
+            bool apresDelai = Tutoriel.BoutonSuivantVisible;
+            Presser("TutoSuivant"); yield return 1.4f;
+            Verifier(avantDelai && apresDelai && Tutoriel.Etape == 2, $"bloqué 25 s : bouton « Étape suivante », qui passe à l'étape 2 ({Tutoriel.Etape})");
+            yield return 0.4f;
+            Presser("TutoPasser"); yield return 0.5f;
+            var mainMenu = Resources.FindObjectsOfTypeAll<GameObject>().First(g => g.name == "MainMenu" && g.scene.IsValid());
+            Verifier(!Tutoriel.Actif && Tutoriel.Fait && mainMenu.activeSelf, "« Passer le tutoriel » : il se ferme, ne se relancera plus, le menu réapparaît");
+            Tutoriel.Demarrer(menu); yield return 0.5f;
+            menu.OnDefisClicked(); yield return 0.6f;
+            Verifier(!Tutoriel.Actif && Defis.ChoixOuvert, "« Défis » pendant le tutoriel : le tutoriel s'efface");
+            Defis.Arreter();
+        }
+        menu.OnQuitterClicked(); yield return 0.5f;
 
         // ================= 5. Objets du labo attrapables
         log.AppendLine("\n-- 5. Objets du labo attrapables");

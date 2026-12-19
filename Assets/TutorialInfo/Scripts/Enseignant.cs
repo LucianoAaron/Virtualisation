@@ -19,6 +19,7 @@ public class Enseignant : MonoBehaviour
     /// <summary>Niveau imposé : index 0 = au choix (-1), 1 = Collège (0), 2 = Lycée (1).</summary>
     public static readonly string[] NomsNiveau = { "Au choix", "Collège", "Lycée" };
     public static readonly string[] NomsElements = { "Tous (118)", "Collège", "Lycée" };
+    public static readonly string[] NomsTutoriel = { "1re fois seulement", "À chaque lancement", "Jamais" };
 
     // Sélections d'éléments (numéros atomiques)
     static readonly HashSet<int> ElementsCollege = new HashSet<int>(Enumerable.Range(1, 20).Concat(new[] { 26, 29, 30, 47, 79 }));
@@ -48,6 +49,13 @@ public class Enseignant : MonoBehaviour
     {
         get => PlayerPrefs.GetInt(Prefixe + "Elements", 0);
         set { PlayerPrefs.SetInt(Prefixe + "Elements", value); PlayerPrefs.Save(); }
+    }
+
+    /// <summary>Tutoriel au lancement : 0 = la première fois seulement, 1 = à chaque lancement, 2 = jamais.</summary>
+    public static int TutorielAuLancement
+    {
+        get => PlayerPrefs.GetInt(Prefixe + "Tutoriel", 0);
+        set { PlayerPrefs.SetInt(Prefixe + "Tutoriel", value); PlayerPrefs.Save(); }
     }
 
     static HashSet<string> retires;
@@ -90,7 +98,7 @@ public class Enseignant : MonoBehaviour
     /// <summary>Remet tous les réglages d'origine (code compris).</summary>
     public static void ToutRemettre()
     {
-        foreach (var k in new[] { "Code", "Niveau", "Elements", "DefisRetires" }) PlayerPrefs.DeleteKey(Prefixe + k);
+        foreach (var k in new[] { "Code", "Niveau", "Elements", "DefisRetires", "Tutoriel" }) PlayerPrefs.DeleteKey(Prefixe + k);
         PlayerPrefs.Save();
         retires = null;
     }
@@ -306,5 +314,15 @@ public class Enseignant : MonoBehaviour
             etape = Etape.NouveauCode; saisie = ""; message = ""; Construire();
         });
         Bouton("FermerEnseignant", "<b>Fermer</b>", new Vector3(0.62f, yBas, 0f), new Vector2(0.56f, 0.12f), 0.34f, () => Fermer(true));
+
+        // Tutoriel au lancement : en classe, chaque élève qui prend le casque peut le revoir
+        float yTuto = yBas - 0.2f;
+        Texte("LibelleTutoriel", "Tutoriel de prise en main au lancement", new Vector3(0f, yTuto + 0.1f, 0f), 0.32f, new Vector2(2.4f, 0.1f));
+        for (int k = 0; k < 3; k++)
+        {
+            int choix = k;
+            Bouton($"Tutoriel_{k}", Choix(TutorielAuLancement == choix, NomsTutoriel[k]), new Vector3((k - 1) * 0.62f, yTuto, 0f),
+                   new Vector2(0.58f, 0.11f), 0.28f, () => { TutorielAuLancement = choix; message = ""; Construire(); });
+        }
     }
 }
