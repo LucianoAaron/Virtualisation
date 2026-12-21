@@ -10,7 +10,27 @@ using UnityEngine;
 /// </summary>
 public static class BuildAndroid
 {
-    const string Sortie = "Builds/Android/VirtualChimie.apk";
+    // Identité de l'application, appliquée à chaque build (ProjectSettings.asset n'est pas commité)
+    public const string Nom = "Atomia";
+    public const string Identifiant = "com.virtualchimie.labo";
+    public const string Version = "1.0.0";
+    public const int CodeVersion = 1;            // à augmenter à chaque version distribuée
+    public const string Icone = "Assets/Icone/Atomia.png";
+    const string Sortie = "Builds/Android/Atomia.apk";
+
+    /// <summary>Nom affiché dans la bibliothèque du casque, identifiant Android (dossier Android/data/…), version et icône.</summary>
+    public static void AppliquerIdentite()
+    {
+        PlayerSettings.productName = Nom;
+        PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, Identifiant);
+        PlayerSettings.bundleVersion = Version;
+        PlayerSettings.Android.bundleVersionCode = CodeVersion;
+        PlayerSettings.Android.forceInternetPermission = false;
+        var icone = AssetDatabase.LoadAssetAtPath<Texture2D>(Icone);
+        if (icone != null) PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { icone });
+        else Debug.LogWarning("[BuildAndroid] Icône introuvable : " + Icone);
+        AssetDatabase.SaveAssets();
+    }
 
     [MenuItem("Virtual Chimie/Build Android (Quest)")]
     public static void Build()
@@ -23,6 +43,7 @@ public static class BuildAndroid
             return;
         }
 
+        AppliquerIdentite();
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
 

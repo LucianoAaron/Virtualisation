@@ -22,8 +22,6 @@ public class IonBondSystem : MonoBehaviour
     [Header("Liaisons électrostatiques")]
     [SerializeField] private Material materiauLiaisonIonique;
     [SerializeField] private Color couleurLiaisonIonique = Color.yellow;
-    [SerializeField] private float epaisseurLiaisonIonique = 0.08f;
-    [SerializeField] private float intensitePulsation = 0.5f;
     
     [Header("Formation de cristaux")]
     [SerializeField] private bool activerFormationCristaux = true;

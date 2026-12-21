@@ -4,6 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// Pages « Élèves » du mode enseignant : la liste avec les étoiles de chacun, la saisie d'un prénom au clavier,
+/// l'import d'une liste de classe et l'export des résultats pour Excel (FichiersClasse),
 /// et le détail d'un élève (étoiles défi par défi, renommer, effacer ses scores, supprimer).
 /// </summary>
 public partial class Enseignant
@@ -37,6 +38,16 @@ public partial class Enseignant
     static string Score(int niveau, int eleve) =>
         $"{Defis.Niveaux[niveau].nom} {Defis.ReussisNiveau(niveau, eleve)}/{Defis.DefisDe(niveau).Length}  {SpriteEtoiles.Une} {Defis.EtoilesNiveau(niveau, eleve)}/{Defis.EtoilesMax(niveau)}";
 
+    /// <summary>Ligne d'un élève : son prénom puis une colonne par niveau.</summary>
+    static string LigneEleve(Eleves.Eleve e)
+    {
+        int n = Defis.Niveaux.Length;
+        float debut = 100f - n * 23f;   // 3 niveaux : prénom sur 31 %, puis 23 % par niveau
+        var sb = new System.Text.StringBuilder($"<b>{e.nom}</b>");
+        for (int k = 0; k < n; k++) sb.Append($"<pos={debut + k * 23f:0}%>{Score(k, e.id)}");
+        return sb.ToString();
+    }
+
     // ---------- Liste ----------
 
     void ConstruireEleves()
@@ -45,14 +56,14 @@ public partial class Enseignant
         int pages = Mathf.Max(1, (liste.Count + ElevesParPage - 1) / ElevesParPage);
         pageEleves = Mathf.Clamp(pageEleves, 0, pages - 1);
         Bloc("TitreEleves", $"<b>Élèves ({liste.Count})</b>" + LigneMessage(liste.Count == 0
-                ? "Ajoute les prénoms : chaque élève choisira le sien au lancement."
+                ? "Ajoute les prénoms ou importe une liste : chaque élève choisira le sien au lancement."
                 : "défis réussis et étoiles par niveau · vise un élève pour le détail"),
             new Vector3(0f, 0.68f, 0f), new Vector2(2.2f, 0.22f), 0.6f);
         var visibles = liste.Skip(pageEleves * ElevesParPage).Take(ElevesParPage).ToList();
         for (int i = 0; i < visibles.Count; i++)
         {
             var e = visibles[i];
-            var b = Bouton($"Eleve_{e.id}", $"<b>{e.nom}</b><pos=36%>{Score(0, e.id)}<pos=69%>{Score(1, e.id)}",
+            var b = Bouton($"Eleve_{e.id}", LigneEleve(e),
                 new Vector3(0f, 0.48f - i * 0.13f, 0f), new Vector2(2.2f, 0.115f), 0.36f, () => { eleveDetail = e.id; AllerPage(Etape.DetailEleve); });
             EtiquetteChimie.AjusterTexte(b, TextAlignmentOptions.Left);
         }
@@ -60,6 +71,16 @@ public partial class Enseignant
         Bouton("AjouterEleve", "<color=#7CFC8A><b>Ajouter des élèves</b></color>", new Vector3(-0.42f, y, 0f), new Vector2(0.76f, 0.14f), 0.36f,
                () => { eleveDetail = 0; AllerPage(Etape.NomEleve); });
         Bouton("RetourReglages", "<b>Retour</b>", new Vector3(0.42f, y, 0f), new Vector2(0.76f, 0.14f), 0.36f, () => AllerPage(Etape.Reglages));
+
+        // Échanges avec l'ordinateur, par câble USB
+        float yFichiers = y - 0.17f;
+        Bouton("ImporterEleves", "Importer une liste", new Vector3(-0.42f, yFichiers, 0f), new Vector2(0.76f, 0.14f), 0.34f,
+               () => { pageEleves = 0; AllerPage(Etape.Eleves, FichiersClasse.Importer()); });
+        Bouton("ExporterResultats", "Exporter (Excel)", new Vector3(0.42f, yFichiers, 0f), new Vector2(0.76f, 0.14f), 0.34f,
+               () => AllerPage(Etape.Eleves, FichiersClasse.Exporter(out _)));
+        Bloc("DossierEchange", $"<color=#9FB0C8>Fichiers par câble USB, dans le dossier du casque :\n<color=#C8D4E6>{FichiersClasse.DossierAffiche}</color>\n" +
+                               "liste « eleves.txt » ou « eleves.csv », un élève par ligne · résultats « resultats_….xlsx »</color>",
+            new Vector3(0f, yFichiers - 0.2f, 0f), new Vector2(2.2f, 0.26f), 0.36f);
         if (pages < 2) return;
         if (pageEleves > 0)
             Bouton("PagePrecedente", "« Page", new Vector3(-0.97f, y, 0f), new Vector2(0.26f, 0.14f), 0.3f, () => { pageEleves--; Construire(); });
@@ -135,7 +156,7 @@ public partial class Enseignant
             Bloc("Detail_" + Defis.Niveaux[n].id,
                 $"<color=#FFC857><b>{Score(n, id)}</b></color>\n" +
                 string.Join("\n", Defis.DefisDe(n).Select(d => $"{SpriteEtoiles.Texte(Defis.Etoiles(d.id, id))}  {d.nom}")),
-                new Vector3((n - 0.5f) * 1.12f, 0.14f, 0f), new Vector2(1.08f, 0.78f), 0.5f, TextAlignmentOptions.TopLeft);
+                new Vector3((n - (Defis.Niveaux.Length - 1) / 2f) * 0.74f, 0.14f, 0f), new Vector2(0.72f, 0.78f), 0.5f, TextAlignmentOptions.TopLeft);
 
         Bouton("RenommerEleve", "Renommer", new Vector3(-0.84f, -0.36f, 0f), new Vector2(0.52f, 0.14f), 0.32f,
                () => { AllerPage(Etape.NomEleve); saisie = Eleves.Nom(id); AfficherSaisie(); });

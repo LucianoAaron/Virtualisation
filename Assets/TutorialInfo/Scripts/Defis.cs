@@ -92,6 +92,30 @@ public class Defis : MonoBehaviour
                        consigne = "Une molécule d'eau oxygénée H<sub>2</sub>O<sub>2</sub> est prête. Ajoute ce qui manque avec le bouton « + », rapproche les molécules, puis touche l'étincelle.",
                        indice = "Il n'y a qu'un réactif. O<sub>2</sub> contient 2 atomes d'oxygène : pour en former un et garder des molécules d'eau entières, il faut 2 H<sub>2</sub>O<sub>2</sub> (4 O et 4 H), qui donnent 2 H<sub>2</sub>O + O<sub>2</sub>." },
         } },
+        new Niveau { id = "expert", nom = "Expert", resume = "molécules à plusieurs centres, alumine, acides et bases", defis = new[]
+        {
+            new Defi { id = "c2h4", nom = "Éthylène C<sub>2</sub>H<sub>4</sub>", objectif = "Forme une molécule d'éthylène C<sub>2</sub>H<sub>4</sub>", formule = "C2H4", type = MenuManager.EBondType.Covalent, elements = new[] { "H", "C" },
+                       consigne = "Construis l'éthylène, la molécule qui fait mûrir les fruits.",
+                       indice = "Chaque carbone fait 4 liaisons mais ne porte que 2 hydrogènes : il reste 2 liaisons à chacun, que les deux carbones mettent en commun (liaison double)." },
+            new Defi { id = "h2o2", nom = "Eau oxygénée H<sub>2</sub>O<sub>2</sub>", objectif = "Forme une molécule d'eau oxygénée H<sub>2</sub>O<sub>2</sub>", formule = "H2O2", type = MenuManager.EBondType.Covalent, elements = new[] { "H", "O" },
+                       consigne = "Construis l'eau oxygénée, le désinfectant de la pharmacie.",
+                       indice = "Relie d'abord les deux oxygènes entre eux (liaison simple), puis un hydrogène sur chaque oxygène : chacun fait bien 2 liaisons." },
+            new Defi { id = "ch3oh", nom = "Méthanol CH<sub>3</sub>OH", objectif = "Forme une molécule de méthanol CH<sub>3</sub>OH", formule = "CH3OH", type = MenuManager.EBondType.Covalent, elements = new[] { "H", "C", "O" },
+                       consigne = "Construis le méthanol, l'alcool le plus simple (très toxique, on ne le boit pas !).",
+                       indice = "Le carbone porte 3 hydrogènes et l'oxygène ; l'oxygène, qui fait 2 liaisons, porte le dernier hydrogène." },
+            new Defi { id = "al2o3", nom = "Alumine Al<sub>2</sub>O<sub>3</sub>", objectif = "Forme de l'oxyde d'aluminium Al<sub>2</sub>O<sub>3</sub> (l'alumine)", formule = "Al2O3", type = MenuManager.EBondType.Ionic, elements = new[] { "Al", "O" },
+                       consigne = "Forme l'alumine, le minerai d'aluminium (et la pierre des rubis et des saphirs).",
+                       indice = "Chaque aluminium cède 3 électrons, chaque oxygène en accepte 2 : il faut le même nombre d'électrons des deux côtés, 2 × 3 = 3 × 2 = 6." },
+            new Defi { id = "r_acide_eau", nom = "L'acide chlorhydrique", objectif = "Acide et base : fais réagir HCl avec l'eau (HCl + H<sub>2</sub>O → H<sub>3</sub>O<sup>+</sup> + Cl<sup>−</sup>)", reaction = "acide_eau", type = MenuManager.EBondType.Reaction, elements = new string[0],
+                       consigne = "Une molécule HCl et une molécule d'eau sont prêtes. Rapproche-les, puis touche l'étincelle.",
+                       indice = "Regarde les points roses : ce sont les doublets non liants. Celui de l'oxygène de l'eau va capter le H de HCl, sans son électron (un proton H<sup>+</sup>)." },
+            new Defi { id = "r_nh4cl", nom = "Chlorure d'ammonium", objectif = "Acide et base : fais réagir HCl avec l'ammoniac (HCl + NH<sub>3</sub> → NH<sub>4</sub><sup>+</sup> + Cl<sup>−</sup>)", reaction = "nh4cl", type = MenuManager.EBondType.Reaction, elements = new string[0],
+                       consigne = "Une molécule HCl et une molécule NH<sub>3</sub> sont prêtes. Rapproche-les, puis touche l'étincelle.",
+                       indice = "L'azote de NH<sub>3</sub> a un doublet non liant (les points roses) : c'est lui qui capte le proton H<sup>+</sup>. NH<sub>3</sub> est la base, HCl l'acide." },
+            new Defi { id = "r_neutralisation", nom = "La neutralisation", objectif = "Neutralise un acide par une base (H<sub>3</sub>O<sup>+</sup> + OH<sup>−</sup> → H<sub>2</sub>O)", reaction = "neutralisation", type = MenuManager.EBondType.Reaction, elements = new string[0],
+                       consigne = "Un ion H<sub>3</sub>O<sup>+</sup> (acide) et un ion OH<sup>−</sup> (base) sont prêts. Rapproche-les, puis touche l'étincelle.",
+                       indice = "H<sub>3</sub>O<sup>+</sup> cède un proton à OH<sup>−</sup> : les deux deviennent des molécules d'eau, et les charges + et − disparaissent ensemble." },
+        } },
     };
 
     const string PrefixeEtoiles = "VirtualChimie.Etoiles.";
@@ -467,9 +491,11 @@ public class Defis : MonoBehaviour
         int n = niveauCourant;
         AfficherBanniere($"<color=#7CFC8A>Niveau {Niveaux[n].nom} terminé !</color>  {SpriteEtoiles.Une} {EtoilesNiveau(n)}/{EtoilesMax(n)}\n" +
                          "<size=60%><color=#9FB0C8>Menu, puis Défis : pour améliorer ton score ou changer de niveau</color></size>");
+        bool manque = ReussisNiveau(n) < DefisDe(n).Length || EtoilesNiveau(n) < EtoilesMax(n);
         string suite = n + 1 < Niveaux.Length && NiveauxProposes.Contains(n + 1)
-            ? $"Prêt pour la suite ? Menu, puis Défis, puis <b>{Niveaux[n + 1].nom}</b>."
-            : ReussisNiveau(n) < DefisDe(n).Length || EtoilesNiveau(n) < EtoilesMax(n)
+            ? $"Prêt pour la suite ? Menu, puis Défis, puis <b>{Niveaux[n + 1].nom}</b>." +
+              (manque ? "\nTu peux aussi revenir chercher les étoiles qui manquent : on reprend aux défis pas encore parfaits." : "")
+            : manque
                 ? "Pour aller chercher les étoiles qui manquent : Menu, puis Défis. On reprend aux défis pas encore parfaits."
                 : "Score parfait au plus haut niveau. Bravo !";
         if (atomManager != null && atomManager.SpawnPoint != null)

@@ -18,7 +18,7 @@ public partial class Enseignant : MonoBehaviour
     const string CodeParDefaut = "1234";
 
     /// <summary>Niveau imposé : index 0 = au choix (-1), 1 = Collège (0), 2 = Lycée (1).</summary>
-    public static readonly string[] NomsNiveau = { "Au choix", "Collège", "Lycée" };
+    public static readonly string[] NomsNiveau = { "Au choix", "Collège", "Lycée", "Expert" };
     public static readonly string[] NomsElements = { "Tous (118)", "Collège", "Lycée" };
     public static readonly string[] NomsTutoriel = { "1re fois seulement", "À chaque lancement", "Jamais" };
 
@@ -264,10 +264,10 @@ public partial class Enseignant : MonoBehaviour
 
         // Niveau imposé
         Texte("LibelleNiveau", "Niveau des défis", new Vector3(0f, 0.52f, 0f), 0.32f, new Vector2(2f, 0.1f));
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < NomsNiveau.Length; k++)
         {
             int niveau = k - 1;
-            Bouton($"NiveauImpose_{k}", Choix(NiveauImpose == niveau, NomsNiveau[k]), new Vector3((k - 1) * 0.55f, 0.42f, 0f),
+            Bouton($"NiveauImpose_{k}", Choix(NiveauImpose == niveau, NomsNiveau[k]), new Vector3((k - (NomsNiveau.Length - 1) / 2f) * 0.55f, 0.42f, 0f),
                    new Vector2(0.5f, 0.11f), 0.3f, () => { NiveauImpose = niveau; message = ""; Construire(); });
         }
 
@@ -281,28 +281,29 @@ public partial class Enseignant : MonoBehaviour
                    new Vector2(0.5f, 0.11f), 0.3f, () => { Elements = choix; message = ""; Construire(); });
         }
 
-        // Défis proposés : Collège sur une colonne, Lycée sur deux
+        // Défis proposés : Collège et Expert sur une colonne, Lycée sur deux
         Texte("LibelleDefis", "Défis proposés <size=75%><color=#9FB0C8>(vise un défi pour le retirer ou le remettre)</color></size>",
               new Vector3(0f, 0.04f, 0f), 0.32f, new Vector2(2.4f, 0.1f));
         var colonnes = new List<(float x, IEnumerable<Defis.Defi> defis, string titre)>
         {
-            (-0.82f, Defis.Niveaux[0].defis, "Collège"),
-            (0f, Defis.Niveaux[1].defis.Take(5), "Lycée"),
-            (0.82f, Defis.Niveaux[1].defis.Skip(5), ""),
+            (-0.99f, Defis.Niveaux[0].defis, "Collège"),
+            (-0.33f, Defis.Niveaux[1].defis.Take(5), "Lycée"),
+            (0.33f, Defis.Niveaux[1].defis.Skip(5), ""),
+            (0.99f, Defis.Niveaux[2].defis, "Expert"),
         };
         foreach (var (x, liste, titreColonne) in colonnes)
         {
             if (titreColonne.Length > 0)
-                Texte("Colonne_" + titreColonne, $"<color=#FFC857>{titreColonne}</color>", new Vector3(x, -0.05f, 0f), 0.28f, new Vector2(0.78f, 0.08f));
+                Texte("Colonne_" + titreColonne, $"<color=#FFC857>{titreColonne}</color>", new Vector3(x, -0.05f, 0f), 0.28f, new Vector2(0.64f, 0.08f));
             int r = 0;
             foreach (var d in liste)
             {
                 string id = d.id;
-                Bouton($"Defi_{id}", Choix(DefiPropose(id), d.nom), new Vector3(x, -0.15f - r * 0.105f, 0f), new Vector2(0.78f, 0.095f), 0.24f, () =>
+                EtiquetteChimie.AjusterTexte(Bouton($"Defi_{id}", Choix(DefiPropose(id), d.nom), new Vector3(x, -0.15f - r * 0.105f, 0f), new Vector2(0.64f, 0.095f), 0.24f, () =>
                 {
                     message = BasculerDefi(id) ? "" : "il faut garder au moins un défi par niveau";
                     Construire();
-                });
+                }));
                 r++;
             }
         }

@@ -518,6 +518,39 @@ public static class ExplicationsChimie
     };
 
     /// <summary>Après le choix d'une réaction : les réactifs sont là, il faut équilibrer.</summary>
+    /// <summary>Explication d'une réaction acide-base : échange d'un proton H⁺ entre l'acide et la base.</summary>
+    public static Explication AcideBase(string nom, string equation, string anecdote, string acide, string basique,
+                                        string acideApres, string baseApres, string donneur, string accepteur,
+                                        Dictionary<string, int> atomes, string exces)
+    {
+        var termes = atomes.OrderBy(kv => kv.Key == "C" ? 0 : kv.Key == "H" ? 1 : 2).ThenBy(kv => kv.Key, System.StringComparer.Ordinal)
+                           .Select(kv => $"{kv.Value} {kv.Key}").ToList();
+        string liste = termes.Count > 1 ? string.Join(", ", termes.Take(termes.Count - 1)) + " et " + termes.Last() : termes.FirstOrDefault();
+        string corps =
+            string.Format(Titre, "Ce qui s'est passé") +
+            $"{acide} a cédé un proton H<sup>+</sup> (un atome d'hydrogène sans son électron) à {basique}. " +
+            $"La liaison {donneur}–H s'est cassée, mais {donneur} a gardé les deux électrons de la liaison : {acide} est devenu {acideApres}. " +
+            $"Le doublet non liant de {accepteur} (les points roses) s'est mis en commun avec le proton et forme la nouvelle liaison {accepteur}–H : " +
+            $"{basique} est devenu {baseApres}.\n\n" +
+            string.Format(Titre, "Acide et base (Brønsted, 1923)") +
+            "Un <b>acide</b> est une espèce qui peut céder un proton H<sup>+</sup>. Une <b>base</b> est une espèce qui peut le capter, " +
+            "grâce à un doublet non liant. Une réaction acide-base est un simple échange de proton : pas besoin d'étincelle, " +
+            "elle se fait dès que les deux espèces se rencontrent (en vrai, dans l'eau).\n\n" +
+            string.Format(Titre, "Rien ne se perd, rien ne se crée") +
+            $"Avant : {liste}. Après : {liste}. Les charges aussi se conservent : il y a autant de charges + que de charges − " +
+            "de chaque côté de l'équation.\n\n" +
+            string.Format(Titre, "Dans la vie") + anecdote +
+            (exces != null ? $"\n\n<color=#9FB0C8>{exces} n'a pas réagi : il était en excès.</color>" : "");
+        return new Explication
+        {
+            type = "reaction", couleur = new Color(0.5f, 0.85f, 1f),
+            grand = equation.Split('→').Last().Trim(),
+            titre = nom,
+            sousTitre = equation + "\nréaction acide-base : échange d'un proton H<sup>+</sup>",
+            corps = corps,
+        };
+    }
+
     public static Explication ReactionChoisie(string nom, string squelette) => new Explication
     {
         type = "reaction_choisie", couleur = new Color(1f, 0.62f, 0.26f),

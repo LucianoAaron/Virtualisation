@@ -24,11 +24,13 @@ public class ReactionsChimiques : MonoBehaviour
         public string formule;
         public string[] atomes;
         public (int a, int b, int ordre, int energie)[] liaisons;   // energie 0 : énergie moyenne de la table
+        public int[] charges;   // ions (réactions acide-base) : charge de chaque atome, null pour une molécule neutre
     }
 
     public class Reaction
     {
         public string id, nom, anecdote;
+        public bool acideBase;   // le premier réactif (l'acide) cède un proton H⁺ au second (la base)
         public (int n, string formule)[] reactifs;
         public (int n, string formule)[] produits;
 
@@ -44,10 +46,14 @@ public class ReactionsChimiques : MonoBehaviour
     }
 
     static string Terme(int n, string formule) => (n > 1 ? n + " " : "") + Indices(formule);
-    public static string Indices(string formule) => Regex.Replace(formule, @"(\d+)", "<sub>$1</sub>");
+    public static string Indices(string formule) =>
+        Regex.Replace(Regex.Replace(formule, @"(\d+)", "<sub>$1</sub>"), @"([+-])$", m => m.Value == "+" ? "<sup>+</sup>" : "<sup>−</sup>");
 
     static Structure S(string formule, string[] atomes, params (int, int, int, int)[] liaisons) =>
         new Structure { formule = formule, atomes = atomes, liaisons = liaisons };
+
+    static Structure Ion(string formule, string[] atomes, int[] charges, params (int, int, int, int)[] liaisons) =>
+        new Structure { formule = formule, atomes = atomes, liaisons = liaisons, charges = charges };
 
     public static readonly Dictionary<string, Structure> Structures = new[]
     {
@@ -67,6 +73,11 @@ public class ReactionsChimiques : MonoBehaviour
         S("C2H4", new[] { "C", "C", "H", "H", "H", "H" }, (0, 1, 2, 0), (0, 2, 1, 0), (0, 3, 1, 0), (1, 4, 1, 0), (1, 5, 1, 0)),
         S("C2H6", new[] { "C", "C", "H", "H", "H", "H", "H", "H" }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0), (0, 4, 1, 0), (1, 5, 1, 0), (1, 6, 1, 0), (1, 7, 1, 0)),
         S("CH3Cl", new[] { "C", "Cl", "H", "H", "H" }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0), (0, 4, 1, 0)),
+        // Ions des réactions acide-base : la charge est portée par l'atome central (N⁺ fait 4 liaisons, O⁻ une seule)
+        Ion("H3O+", new[] { "O", "H", "H", "H" }, new[] { 1, 0, 0, 0 }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0)),
+        Ion("NH4+", new[] { "N", "H", "H", "H", "H" }, new[] { 1, 0, 0, 0, 0 }, (0, 1, 1, 0), (0, 2, 1, 0), (0, 3, 1, 0), (0, 4, 1, 0)),
+        Ion("OH-", new[] { "O", "H" }, new[] { -1, 0 }, (0, 1, 1, 0)),
+        Ion("Cl-", new[] { "Cl" }, new[] { -1 }),
     }.ToDictionary(s => s.formule);
 
     public static readonly Reaction[] Catalogue =
@@ -95,6 +106,19 @@ public class ReactionsChimiques : MonoBehaviour
         new Reaction { id = "ch3cl", nom = "Chloration du méthane",
             reactifs = new[] { (1, "CH4"), (1, "Cl2") }, produits = new[] { (1, "CH3Cl"), (1, "HCl") },
             anecdote = "Il faut de la lumière (UV) pour la lancer : elle coupe Cl<sub>2</sub> en deux atomes de chlore très réactifs. Un hydrogène du méthane est remplacé par un chlore : c'est une réaction de substitution." },
+        // Réactions acide-base (Brønsted) : un proton H⁺ passe de l'acide à un doublet non liant de la base
+        new Reaction { id = "acide_eau", nom = "L'acide chlorhydrique", acideBase = true,
+            reactifs = new[] { (1, "HCl"), (1, "H2O") }, produits = new[] { (1, "H3O+"), (1, "Cl-") },
+            anecdote = "Le chlorure d'hydrogène se dissout dans l'eau en cédant son proton : on obtient l'acide chlorhydrique, celui de ton estomac (pH 1 à 2). C'est l'ion H<sub>3</sub>O<sup>+</sup> qui rend une solution acide : plus il y en a, plus le pH est bas." },
+        new Reaction { id = "nh4cl", nom = "Fumée de chlorure d'ammonium", acideBase = true,
+            reactifs = new[] { (1, "HCl"), (1, "NH3") }, produits = new[] { (1, "NH4+"), (1, "Cl-") },
+            anecdote = "Ouvre un flacon d'acide chlorhydrique à côté d'un flacon d'ammoniaque : une fumée blanche apparaît entre les deux. Ce sont de minuscules cristaux de chlorure d'ammonium NH<sub>4</sub>Cl, formés par les ions NH<sub>4</sub><sup>+</sup> et Cl<sup>−</sup>. On l'utilise pour souder et dans les piles." },
+        new Reaction { id = "ammoniaque", nom = "L'ammoniac, une base", acideBase = true,
+            reactifs = new[] { (1, "H2O"), (1, "NH3") }, produits = new[] { (1, "NH4+"), (1, "OH-") },
+            anecdote = "Ici, c'est l'eau qui joue le rôle de l'acide : l'ammoniac lui arrache un proton. La solution obtenue, l'ammoniaque, est basique grâce aux ions OH<sup>−</sup> (pH 11) : on s'en sert pour nettoyer les vitres. Seule une petite partie de l'ammoniac réagit." },
+        new Reaction { id = "neutralisation", nom = "La neutralisation", acideBase = true,
+            reactifs = new[] { (1, "H3O+"), (1, "OH-") }, produits = new[] { (2, "H2O") },
+            anecdote = "Un acide et une base se neutralisent : l'ion H<sub>3</sub>O<sup>+</sup> donne son proton à l'ion OH<sup>−</sup>, il reste de l'eau. C'est ainsi qu'agit un médicament contre les brûlures d'estomac. La réaction dégage de la chaleur : le mélange tiédit." },
     };
 
     public static Reaction Trouver(string id) => Catalogue.FirstOrDefault(r => r.id == id);
@@ -213,6 +237,10 @@ public class ReactionsChimiques : MonoBehaviour
         instance.realisees.Clear();
         instance.etiquetteFixeJusqua = -1f;
         instance.MasquerInterface();
+        foreach (var kv in instance.etiquettesIons) if (kv.Value != null) Destroy(kv.Value.gameObject);
+        instance.etiquettesIons.Clear();
+        foreach (var a in charges.Keys.ToList()) DefinirCharge(a, 0);
+        charges.Clear();
     }
 
     /// <summary>Choisit la réaction : ses réactifs apparaissent, une molécule de chaque (bouton du panneau, ou un défi).</summary>
@@ -251,6 +279,7 @@ public class ReactionsChimiques : MonoBehaviour
         {
             var go = am.AjouterAtomeA(s.atomes[i], positions[i]);
             atomes[i] = go != null ? go.GetComponent<AtomController>() : null;
+            if (s.charges != null) DefinirCharge(atomes[i], s.charges[i]);
         }
         foreach (var l in s.liaisons)
             if (atomes[l.a] != null && atomes[l.b] != null) instance.cov.Lier(atomes[l.a], atomes[l.b], l.ordre);
@@ -264,7 +293,10 @@ public class ReactionsChimiques : MonoBehaviour
     {
         if (instance == null || instance.enCours || instance.proposee == null || !ModeActif) return false;
         if (instance.moleculesProposees.Any(m => m.atoms.Any(a => a == null))) return false;
-        instance.StartCoroutine(instance.Reagir(instance.proposee, instance.moleculesProposees.ToList(), instance.excedent.ToList(), instance.centreProposition));
+        var r = instance.proposee;
+        instance.StartCoroutine(r.acideBase
+            ? instance.ReagirAcideBase(r, instance.moleculesProposees.ToList(), instance.excedent.ToList(), instance.centreProposition)
+            : instance.Reagir(r, instance.moleculesProposees.ToList(), instance.excedent.ToList(), instance.centreProposition));
         return true;
     }
 
@@ -338,6 +370,7 @@ public class ReactionsChimiques : MonoBehaviour
 
     void Update()
     {
+        SuivreIons();
         if (!ModeActif)
         {
             if (!enCours) MasquerInterface();
@@ -371,7 +404,7 @@ public class ReactionsChimiques : MonoBehaviour
             // Un réactif de la réaction choisie rapproché d'une molécule qui n'en est pas un (un produit) : rien ne se passe
             if (choisie != null && groupe.Count >= 2 && groupeInerte == null)
             {
-                var cles = choisie.reactifs.Select(x => FormuleChimique.CleHill(x.formule)).ToList();
+                var cles = choisie.reactifs.Select(x => CleFormule(x.formule)).ToList();
                 var autres = groupe.Where(m => !cles.Contains(Cle(m))).ToList();
                 if (autres.Count > 0 && autres.Count < groupe.Count) { groupeInerte = groupe; etrangers = autres; }
             }
@@ -379,23 +412,23 @@ public class ReactionsChimiques : MonoBehaviour
             Vector3 centreGroupe = Centre(groupe);
             foreach (var r in Catalogue)
             {
-                bool tout = r.reactifs.All(x => parCle.TryGetValue(FormuleChimique.CleHill(x.formule), out var l) && l.Count >= x.n);
+                bool tout = r.reactifs.All(x => parCle.TryGetValue(CleFormule(x.formule), out var l) && l.Count >= x.n);
                 if (tout)
                 {
                     int n = r.reactifs.Sum(x => x.n);
                     if (trouvee != null && n <= utilisees.Count) continue;
                     trouvee = r;
                     groupeChoisi = groupe;
-                    utilisees = r.reactifs.SelectMany(x => parCle[FormuleChimique.CleHill(x.formule)]
+                    utilisees = r.reactifs.SelectMany(x => parCle[CleFormule(x.formule)]
                         .OrderBy(m => Vector3.Distance(Centre(new[] { m }), centreGroupe)).Take(x.n)).ToList();
                 }
                 // Il manque une molécule : le groupe ne contient que des réactifs de cette réaction (au moins deux sortes)
-                else if (parCle.Count >= 2 && parCle.Keys.All(k => r.reactifs.Any(x => FormuleChimique.CleHill(x.formule) == k)))
+                else if (parCle.Count >= 2 && parCle.Keys.All(k => r.reactifs.Any(x => CleFormule(x.formule) == k)))
                 {
                     pourManque = r;
                     groupeManque = groupe;
                     manque = Liste(r.reactifs
-                        .Select(x => (x.formule, n: x.n - (parCle.TryGetValue(FormuleChimique.CleHill(x.formule), out var l) ? l.Count : 0)))
+                        .Select(x => (x.formule, n: x.n - (parCle.TryGetValue(CleFormule(x.formule), out var l) ? l.Count : 0)))
                         .Where(x => x.n > 0).Select(x => $"{x.n} {Indices(x.formule)}"));
                 }
             }
@@ -426,7 +459,18 @@ public class ReactionsChimiques : MonoBehaviour
         }
     }
 
-    static string Cle(Molecule m) => FormuleChimique.CleHill(m.atoms.Where(a => a != null).Select(CovalentBondSystem.ElementDeAtome));
+    static string Cle(Molecule m)
+    {
+        var atomes = m.atoms.Where(a => a != null).ToList();
+        int q = atomes.Sum(Charge);
+        return FormuleChimique.CleHill(atomes.Select(CovalentBondSystem.ElementDeAtome)) + (q > 0 ? "+" : q < 0 ? "-" : "");
+    }
+
+    /// <summary>Clé d'une formule écrite, charge comprise : "NH4+" -> "H4N+".</summary>
+    static string CleFormule(string f) => FormuleChimique.CleHill(f) + (f.EndsWith("+") ? "+" : f.EndsWith("-") ? "-" : "");
+
+    /// <summary>Formule à afficher pour une clé : celle du catalogue si on la connaît (NH₃ plutôt que H₃N).</summary>
+    static string Afficher(string cle) => Indices(Structures.Values.FirstOrDefault(s => CleFormule(s.formule) == cle)?.formule ?? cle);
 
     static Vector3 Centre(IEnumerable<Molecule> ms)
     {
@@ -483,7 +527,7 @@ public class ReactionsChimiques : MonoBehaviour
             .SelectMany(s => s.liaisons.Select(l => (ElementsChimiques.Trouver(s.atomes[l.a]), ElementsChimiques.Trouver(s.atomes[l.b]), l.ordre, l.energie))).ToList();
         var bilan = ExplicationsChimie.BilanEnergie(cassees, formees);
         var avant = atomes.GroupBy(a => CovalentBondSystem.ElementDeAtome(a).Symbole).ToDictionary(g => g.Key, g => g.Count());
-        string exces = enTrop.Count > 0 ? Liste(enTrop.GroupBy(Cle).Select(g => $"{g.Count()} {Indices(g.Key)}")) : null;
+        string exces = enTrop.Count > 0 ? Liste(enTrop.GroupBy(Cle).Select(g => $"{g.Count()} {Afficher(g.Key)}")) : null;
 
         // 1. L'étincelle casse les liaisons des réactifs
         cov.Silencieux = true;
@@ -550,6 +594,189 @@ public class ReactionsChimiques : MonoBehaviour
             bilan.detailFormer, bilan.former, avant, exces), centre);
         enCours = false;
         Debug.Log($"[Reactions] {r.nom} : {Regex.Replace(r.Equation, "<[^>]+>", "")} (casser {bilan.casser}, former {bilan.former} kJ/mol)");
+    }
+
+    // ---------------------------------------------------------------- réactions acide-base
+
+    /// <summary>
+    /// Réaction acide-base : pas d'étincelle qui casse tout, un seul proton H⁺ change de molécule. Le doublet non liant
+    /// de la base (points roses) attire un H de l'acide ; la liaison de ce H se casse (l'atome qui le retenait garde les
+    /// deux électrons) et le doublet devient la nouvelle liaison. Les charges apparaissent : NH₄⁺ et Cl⁻…
+    /// </summary>
+    IEnumerator ReagirAcideBase(Reaction r, List<Molecule> reactifs, List<Molecule> enTrop, Vector3 centre)
+    {
+        var acide = reactifs[0];
+        var basique = reactifs[1];
+        var accepteur = basique.atoms.Where(a => a != null && Symbole(a) != "H").OrderByDescending(DoubletsVisibles.Nombre).FirstOrDefault();
+        var proton = accepteur == null ? null : acide.atoms.Where(a => a != null && Symbole(a) == "H")
+            .OrderBy(a => Vector3.Distance(a.transform.position, accepteur.transform.position)).FirstOrDefault();
+        var donneur = proton == null ? null : acide.bonds.Where(b => b.estFormee && (b.atome1 == proton || b.atome2 == proton))
+            .Select(b => b.atome1 == proton ? b.atome2 : b.atome1).FirstOrDefault();
+        if (accepteur == null || proton == null || donneur == null || DoubletsVisibles.Nombre(accepteur) == 0)
+        {
+            Debug.LogWarning($"[Reactions] {r.id} : pas de proton ou pas de doublet pour le capter");
+            yield break;
+        }
+
+        enCours = true;
+        proposee = null;
+        etincelle.SetActive(false);
+        ExplicationLiaison.Masquer();
+        var atomes = reactifs.SelectMany(m => m.atoms.Where(a => a != null)).Distinct().ToList();
+        var avant = atomes.GroupBy(Symbole).ToDictionary(g => g.Key, g => g.Count());
+        string formuleAcide = FormuleAffichee(acide.atoms), formuleBase = FormuleAffichee(basique.atoms);
+        string exces = enTrop.Count > 0 ? Liste(enTrop.GroupBy(Cle).Select(g => $"{g.Count()} {Afficher(g.Key)}")) : null;
+        string sA = Symbole(accepteur), sD = Symbole(donneur);
+
+        cov.Silencieux = true;
+        foreach (var a in atomes) { cov.AtomesSuspendus.Add(a); Figer(a); }
+        RetourSensoriel.Jouer(RetourSensoriel.Evenement.Etincelle, centre, atomes.Select(a => a.gameObject).ToArray());
+
+        // 1. L'acide s'approche : son H face au doublet de la base
+        var doublets = new List<Vector3>();
+        DoubletsVisibles.Directions(basique, accepteur, doublets);
+        Vector3 pa = accepteur.GetNoyauPosition();
+        Vector3 versH = proton.transform.position - pa;
+        Vector3 doublet = doublets.Count > 0 ? doublets.OrderByDescending(d => Vector3.Dot(d, versH)).First() : versH.normalized;
+        AfficherEtiquette(centre + Vector3.up * 0.8f,
+            $"<b>1. Le doublet attire un proton</b>\n<size=75%>le doublet non liant de {sA} (points roses) attire un H<sup>+</sup> de {formuleAcide}</size>");
+        // La base tourne sur elle-même pour présenter son doublet à l'acide, qui avance vers elle en ligne droite
+        // (sans détour : rien ne passe à travers les tables ni ne bouscule les objets du labo)
+        Vector3 axe = versH.sqrMagnitude > 1e-6f ? versH.normalized : Vector3.up;
+        Quaternion tourne = Quaternion.FromToRotation(doublet, axe);
+        Vector3 pivot = accepteur.transform.position;
+        Vector3 decalage = pa + axe * (GeometrieMolecule.Longueur * 1.9f) - proton.transform.position;
+        var depart = acide.atoms.Concat(basique.atoms).Where(a => a != null).Distinct().ToDictionary(a => a, a => a.transform.position);
+        var arrivee = depart.ToDictionary(kv => kv.Key, kv => acide.atoms.Contains(kv.Key)
+            ? kv.Value + decalage : pivot + tourne * (kv.Value - pivot));
+        yield return Deplacer(depart, arrivee, 1.0f);
+        yield return new WaitForSeconds(0.8f);
+
+        // 2. Le proton change de molécule (les charges d'abord : les étiquettes en tiennent compte)
+        AfficherEtiquette(centre + Vector3.up * 0.8f,
+            $"<b>2. Le proton H<sup>+</sup> change de molécule</b>\n<size=75%>la liaison {sD}–H se casse, {sD} garde ses deux électrons ; " +
+            $"le doublet de {sA} devient la liaison {sA}–H</size>");
+        DefinirCharge(donneur, Charge(donneur) - 1);
+        DefinirCharge(accepteur, Charge(accepteur) + 1);
+        cov.RompreLiaisonsEntre(new List<AtomController> { donneur, proton });
+        Figer(proton);
+        var departH = new Dictionary<AtomController, Vector3> { [proton] = proton.transform.position };
+        yield return Deplacer(departH, new Dictionary<AtomController, Vector3> { [proton] = pa + axe * GeometrieMolecule.Longueur }, 0.8f);
+        cov.Lier(accepteur, proton, 1);
+
+        // 3. Les deux ions (ou molécules) s'écartent un peu
+        var reste = cov.MoleculeDe(donneur)?.atoms.Where(a => a != null).ToList() ?? new List<AtomController> { donneur };
+        Vector3 ecart = donneur.transform.position - pa; ecart.y = 0f;
+        ecart = (ecart.sqrMagnitude < 1e-4f ? Droite(centre) : ecart.normalized) * 0.35f;
+        var departReste = reste.ToDictionary(a => a, a => a.transform.position);
+        yield return Deplacer(departReste, departReste.ToDictionary(kv => kv.Key, kv => kv.Value + ecart), 0.6f);
+        foreach (var a in atomes) cov.AtomesSuspendus.Remove(a);
+        cov.Silencieux = false;
+
+        // 4. Bilan
+        string produitAcide = FormuleAffichee(reste), produitBase = FormuleAffichee(cov.MoleculeDe(accepteur)?.atoms ?? new List<AtomController> { accepteur });
+        RetourSensoriel.Jouer(RetourSensoriel.Evenement.Reaction, centre, atomes.Where(a => a != null).Select(a => a.gameObject).ToArray());
+        Derniere = r;
+        NombreReactions++;
+        realisees.Add(r.id);
+        AfficherEtiquette(centre + Vector3.up * 0.8f,
+            $"<b>{r.Equation}</b>\n<size=75%><color=#7FD8FF>réaction acide-base : un proton H<sup>+</sup> a changé de molécule</color></size>");
+        etiquetteFixeJusqua = Time.time + 6f;
+        ExplicationLiaison.Afficher(ExplicationsChimie.AcideBase(r.nom, r.Equation, r.anecdote, formuleAcide, formuleBase,
+            produitAcide, produitBase, sD, sA, avant, exces), centre);
+        enCours = false;
+        Debug.Log($"[Reactions] {r.nom} : {Regex.Replace(r.Equation, "<[^>]+>", "")} (proton de {sD} vers {sA})");
+    }
+
+    static string Symbole(AtomController a) => CovalentBondSystem.ElementDeAtome(a)?.Symbole ?? "?";
+
+    /// <summary>Formule (texte riche) d'un groupe d'atomes, ion compris : NH₄⁺, Cl⁻, H₂O.</summary>
+    static string FormuleAffichee(IEnumerable<AtomController> atomes)
+    {
+        var l = atomes.Where(a => a != null).ToList();
+        int q = l.Sum(Charge);
+        if (l.Any(a => Charge(a) != 0)) return NomIon(l.Select(CovalentBondSystem.ElementDeAtome), q).formule;
+        return FormuleChimique.Molecule(l.Select(CovalentBondSystem.ElementDeAtome)).formule;
+    }
+
+    // ---------------------------------------------------------------- ions : charges et étiquettes
+
+    static readonly Dictionary<AtomController, int> charges = new Dictionary<AtomController, int>();
+    readonly Dictionary<AtomController, TextMeshPro> etiquettesIons = new Dictionary<AtomController, TextMeshPro>();
+
+    /// <summary>Charge d'un atome (0, ou ±1 dans un ion formé par une réaction acide-base).</summary>
+    public static int Charge(AtomController a) => a != null && charges.TryGetValue(a, out int q) ? q : 0;
+
+    /// <summary>Ions d'un seul atome (Cl⁻), hors de toute molécule.</summary>
+    public static IEnumerable<AtomController> IonsSeuls =>
+        instance != null ? instance.etiquettesIons.Keys.Where(a => a != null) : Enumerable.Empty<AtomController>();
+
+    /// <summary>
+    /// Change la charge d'un atome, et le nombre de liaisons qu'il fait : N⁺ en fait 4 (NH₄⁺), O⁺ 3 (H₃O⁺),
+    /// O⁻ une seule (OH⁻), Cl⁻ aucune. Ainsi ces ions sont « complets » et ne s'accrochent à rien.
+    /// </summary>
+    static void DefinirCharge(AtomController a, int q)
+    {
+        if (a == null) return;
+        int avant = Charge(a);
+        if (q == avant) return;
+        a.valence += q - avant;
+        if (q == 0) charges.Remove(a); else charges[a] = q;
+    }
+
+    static readonly Dictionary<string, (string formule, string nom)> Ions = new Dictionary<string, (string, string)>
+    {
+        ["H3O+"] = ("H3O+", "ion oxonium"),
+        ["H4N+"] = ("NH4+", "ion ammonium"),
+        ["HO-"] = ("OH-", "ion hydroxyde"),
+        ["Cl-"] = ("Cl-", "ion chlorure"),
+        ["F-"] = ("F-", "ion fluorure"),
+    };
+
+    /// <summary>Formule (texte riche) et nom d'un ion.</summary>
+    public static (string formule, string nom) NomIon(IEnumerable<ElementChimique> atomes, int charge)
+    {
+        string signe = charge > 0 ? "+" : charge < 0 ? "-" : "";
+        string cle = FormuleChimique.CleHill(atomes) + signe;
+        if (Ions.TryGetValue(cle, out var connu)) return (Indices(connu.formule), connu.nom);
+        return (Indices(cle), null);
+    }
+
+    /// <summary>Étiquette d'un ion : formule avec sa charge, nom, signe de la charge.</summary>
+    public static string TexteIon(IEnumerable<ElementChimique> atomes, int charge)
+    {
+        var (formule, nom) = NomIon(atomes, charge);
+        string etat = charge > 0 ? "ion positif : il a capté un proton H<sup>+</sup>" : "ion négatif : il a cédé un proton H<sup>+</sup>";
+        return $"<b>{formule}</b>" + (nom != null ? $"\n<size=70%>{nom}</size>" : "") + $"\n<size=55%><color=#7FD8FF>{etat}</color></size>";
+    }
+
+    /// <summary>Un ion d'un seul atome (Cl⁻) a sa propre étiquette, à la place du nom de l'élément.</summary>
+    void SuivreIons()
+    {
+        if (charges.Count == 0 && etiquettesIons.Count == 0) return;
+        Preparer();
+        if (cov == null) return;
+        foreach (var a in charges.Keys.Where(a => a == null).ToList()) charges.Remove(a);
+        foreach (var a in charges.Keys)
+            if (!etiquettesIons.ContainsKey(a) && cov.MoleculeDe(a) == null)
+            {
+                var t = EtiquetteChimie.CreerAvecFond("MoleculeName", 1);   // même nom que les étiquettes de molécule (nettoyage)
+                t.text = TexteIon(new[] { CovalentBondSystem.ElementDeAtome(a) }, Charge(a));
+                etiquettesIons[a] = t;
+                cov.NomAtomeVisible(a, false);
+            }
+        foreach (var a in etiquettesIons.Keys.ToList())
+        {
+            var t = etiquettesIons[a];
+            if (a == null || t == null || Charge(a) == 0 || cov.MoleculeDe(a) != null)
+            {
+                if (t != null) Destroy(t.gameObject);
+                etiquettesIons.Remove(a);
+                if (a != null && cov.MoleculeDe(a) == null) cov.NomAtomeVisible(a, true);
+                continue;
+            }
+            EtiquetteChimie.Placer(t, new[] { a.GetNoyauTransform() });
+        }
     }
 
     IEnumerator Deplacer(Dictionary<AtomController, Vector3> depart, Dictionary<AtomController, Vector3> arrivee, float duree)
@@ -646,7 +873,7 @@ public class ReactionsChimiques : MonoBehaviour
     {
         if (texteBarre == null || choisie == null) return;
         var compte = completes.GroupBy(Cle).ToDictionary(g => g.Key, g => g.Count());
-        string presents = Liste(compte.Select(kv => $"{kv.Value} {Indices(kv.Key)}"));
+        string presents = Liste(compte.Select(kv => $"{kv.Value} {Afficher(kv.Key)}"));
         string message = Time.time < messageJusqua ? $"\n<color=#FFC857>{messageBarre}</color>" : "";
         texteBarre.text = $"<b>{choisie.Squelette}</b>  <size=80%><color=#9FB0C8>à équilibrer</color></size>\n" +
                           $"<size=80%>Sur la paillasse : {(presents.Length > 0 ? presents : "rien")}</size>{message}";

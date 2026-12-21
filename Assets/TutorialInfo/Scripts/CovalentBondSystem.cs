@@ -68,18 +68,13 @@ public class CovalentBondSystem : MonoBehaviour
     [SerializeField] private GameObject prefabLiaison;
     [SerializeField] private Material materiauLiaison;
     [SerializeField] private Color couleurLiaison = Color.white;
-    [SerializeField] private float epaisseurLiaison = 0.002f;
 
-    private enum CylinderAxis { Y, Z, X }
     [Header("Options robustesse")]
-    [SerializeField] private CylinderAxis axeCylindre = CylinderAxis.Y;
     [SerializeField] private float offsetBordAtome = 0f;
     [SerializeField] private bool figerAtomesApresLiaison = true;
 
     [Header("UI Options")]
     [SerializeField] private string atomNameLabelObject = "NameText";
-    [SerializeField] private float moleculeNameSize = 0.5f;
-    [SerializeField] private float nameVerticalOffset = 0.1f;
 
     [Header("Gestion des Atomes")]
     [SerializeField] private GameObject prefabAtome;
@@ -665,21 +660,9 @@ public class CovalentBondSystem : MonoBehaviour
 
             t.position = centre;
 
-            switch (CylinderAxis.Y)   // cylindre primitif : axe Y
-            {
-                case CylinderAxis.Y:
-                    t.rotation = Quaternion.FromToRotation(Vector3.up, u);
-                    t.localScale = new Vector3(DiametreBaton, longueur * 0.5f, DiametreBaton);
-                    break;
-                case CylinderAxis.Z:
-                    t.rotation = Quaternion.LookRotation(u, Vector3.up);
-                    t.localScale = new Vector3(epaisseurLiaison, epaisseurLiaison, longueur * 0.5f);
-                    break;
-                case CylinderAxis.X:
-                    t.rotation = Quaternion.FromToRotation(Vector3.right, u);
-                    t.localScale = new Vector3(longueur * 0.5f, epaisseurLiaison, epaisseurLiaison);
-                    break;
-            }
+            // Cylindre primitif d'Unity : axe Y, hauteur 2
+            t.rotation = Quaternion.FromToRotation(Vector3.up, u);
+            t.localScale = new Vector3(DiametreBaton, longueur * 0.5f, DiametreBaton);
         }
     }
 
@@ -1020,7 +1003,7 @@ public class CovalentBondSystem : MonoBehaviour
         int doublets = GeometrieMolecule.DoubletsNonLiants(e, centre.liaisonsActives);
         if (n < 2 || e == null) return null;
         return $"Forme : {GeometrieMolecule.NomForme(n, doublets)} autour de {e.Symbole}. Ses {n} liaisons" +
-               (doublets > 0 ? $" et ses {doublets} doublet{(doublets > 1 ? "s" : "")} non liant{(doublets > 1 ? "s" : "")}" : "") +
+               (doublets > 0 ? $" et ses {doublets} doublet{(doublets > 1 ? "s" : "")} non liant{(doublets > 1 ? "s" : "")} (points roses)" : "") +
                " se repoussent et s'écartent le plus possible.";
     }
 
@@ -1073,6 +1056,12 @@ public class CovalentBondSystem : MonoBehaviour
 
     public static ElementChimique ElementDeAtome(AtomController a) => ElementDe(a);
 
+    /// <summary>Montre ou masque le nom de l'élément au-dessus d'un atome (un ion seul a sa propre étiquette).</summary>
+    public void NomAtomeVisible(AtomController a, bool visible)
+    {
+        if (visible) AfficherNomAtome(a); else MasquerNomAtome(a);
+    }
+
     /// <summary>Formule usuelle de la molécule (texte riche) et son nom s'il est connu.</summary>
     public static (string formule, string nom) FormuleDe(Molecule m) =>
         FormuleChimique.Molecule(m.atoms.Where(a => a != null).Select(ElementDe));
@@ -1097,7 +1086,10 @@ public class CovalentBondSystem : MonoBehaviour
             molecule.moleculeNameObject = EtiquetteChimie.CreerAvecFond("MoleculeName", 1).gameObject;   // nom cherché par le nettoyage
 
         var texte = molecule.moleculeNameObject.GetComponent<TextMeshPro>();
-        texte.text = EtiquetteChimie.TexteMolecule(molecule.atoms.Select(ElementDe), LiaisonsLibres(molecule));
+        // Ion formé par une réaction acide-base (NH₄⁺, H₃O⁺, OH⁻) : sa charge plutôt que « complète »
+        texte.text = molecule.atoms.Any(a => ReactionsChimiques.Charge(a) != 0)
+            ? ReactionsChimiques.TexteIon(molecule.atoms.Select(ElementDe), molecule.atoms.Sum(ReactionsChimiques.Charge))
+            : EtiquetteChimie.TexteMolecule(molecule.atoms.Select(ElementDe), LiaisonsLibres(molecule));
         EtiquetteChimie.Placer(texte, molecule.atoms.Select(a => a.GetNoyauTransform()));
     }
 

@@ -344,6 +344,25 @@ public static class TestChantiersChimie
                      longueurs.All(l => Mathf.Abs(l - GeometrieMolecule.Longueur) < 0.02f) && ex.HasValue && ex.Value.corps.Contains(nomForme),
                 $"{ElementsChimiques.Trouver(centre).Symbole} : angles {string.Join(", ", angles.Select(a2 => a2.ToString("0.0")))}° (attendu {angleAttendu}°), " +
                 $"liaisons {string.Join(", ", longueurs.Select(l => l.ToString("0.00")))} m, explication « {ex?.titre} » {(ex.HasValue && ex.Value.corps.Contains(nomForme) ? "avec la forme" : "SANS la forme")}");
+            // Doublets non liants (Lewis) : O de H₂O 2, N de NH₃ 1, C aucun ; les O de CO₂ 2 chacun ; H jamais
+            var dv = DoubletsVisibles.Instance;
+            if (dv == null) Verifier(false, "doublets non liants affichés (DoubletsVisibles présent)");
+            else
+            {
+                List<Vector3> Doublets(GameObject g) => dv.Affiches.TryGetValue(Cov(g), out var l) ? l : new List<Vector3>();
+                int nbDoublets = centre == "Oxygen" ? 2 : centre == "Azote" ? 1 : 0;
+                var dc = Doublets(c);
+                var axes = liés.Select(x => (x.transform.position - c.transform.position).normalized).ToList();
+                float ecartMin = dc.Count == 0 ? 180f : dc.Min(p => axes.Min(b => Vector3.Angle(p, b)));
+                float entre = dc.Count == 2 ? Vector3.Angle(dc[0], dc[1]) : 0f;
+                bool ok = dc.Count == nbDoublets && ecartMin > 95f && (dc.Count != 2 || Mathf.Abs(entre - 109.47f) < 5f);
+                var autresDoublets = liés.Select(x => Doublets(x).Count).ToList();
+                int attendusAutres = autres[0] == "Oxygen" ? 2 : 0;
+                ok &= autresDoublets.All(nb => nb == attendusAutres);
+                Verifier(ok, $"{ElementsChimiques.Trouver(centre).Symbole} : {dc.Count} doublet(s) non liant(s) (attendu {nbDoublets})" +
+                             (dc.Count > 0 ? $", à {ecartMin:0}° au moins des liaisons" : "") + (dc.Count == 2 ? $", {entre:0}° entre eux" : "") +
+                             $" ; voisins {string.Join("/", autresDoublets)} (attendu {attendusAutres})");
+            }
             Apercu($"forme_{ElementsChimiques.Trouver(centre).Symbole}", c.transform.position, 1.2f);
         }
 
@@ -782,6 +801,96 @@ public static class TestChantiersChimie
             menu.OnQuitterClicked(); yield return 0.5f;
         }
 
+        // Réactions acide-base : un proton H⁺ passe de l'acide au doublet non liant de la base
+        log.AppendLine("\n-- 4 ter. Réactions acide-base (transfert d'un proton, ions, doublets)");
+        foreach (var (idR, produitsR, ionCentre, chargeCentre, nomIon) in new[]
+        {
+            ("acide_eau", new[] { "H3O+" }, "O", 1, "oxonium"),
+            ("nh4cl", new[] { "NH4+" }, "N", 1, "ammonium"),
+            ("ammoniaque", new[] { "NH4+", "OH-" }, "N", 1, "ammonium"),
+            ("neutralisation", new[] { "H2O", "H2O" }, "O", 0, (string)null),
+        })
+        {
+            menu.OnReactionsClicked(); yield return 0.8f;
+            Presser("Choix_" + idR); yield return 1.5f;
+            var reactifsR = cov.Molecules.Where(CovalentBondSystem.EstComplete).ToList();
+            if (ReactionsChimiques.Choisie == idR && reactifsR.Count == 2)
+            {
+                if (idR == "neutralisation")
+                {
+                    var etiquettes = reactifsR.Select(m => Plat(cov.TexteMoleculeDe(m.atoms[0]) ?? "")).ToList();
+                    Verifier(etiquettes.Any(t => t.Contains("H3O+") && t.Contains("oxonium")) && etiquettes.Any(t => t.Contains("OH−") && t.Contains("hydroxyde")),
+                        $"neutralisation : les ions apparaissent avec leur charge ({string.Join(" | ", etiquettes)})");
+                }
+                var x0 = reactifsR[0].atoms.First(x => x != null).gameObject;
+                var x1 = reactifsR[1].atoms.First(x => x != null).gameObject;
+                Vector3 versJoueur = Camera.main.transform.position - x0.transform.position; versJoueur.y = 0f; versJoueur.Normalize();
+                var vrx = x1.GetComponent<AtomeVR>();
+                vrx.tenuSimule = true; yield return 0.1f;
+                Tenir(x1, x0.transform.position + versJoueur * 0.7f); yield return 0.5f;
+                vrx.tenuSimule = false; Lacher(x1); yield return 0.8f;
+                bool proposeR = ReactionsChimiques.ReactionProposee == idR;
+                int atomesAvant = am.GetActiveAtomCount();
+                ReactionsChimiques.Declencher();
+                yield return 1.6f;
+                Apercu("acidebase_" + idR + "_approche", x0.transform.position + Vector3.up * 0.1f, 1.6f);
+                yield return 3.2f;
+                var exR = ExplicationLiaison.Derniere;
+                var centre = cov.Molecules.Where(CovalentBondSystem.EstComplete).SelectMany(m => m.atoms)
+                    .FirstOrDefault(a => a != null && CovalentBondSystem.ElementDeAtome(a).Symbole == ionCentre && ReactionsChimiques.Charge(a) == chargeCentre);
+                var ionsSeuls = ReactionsChimiques.IonsSeuls.ToList();
+                int chargeTotale = AtomController.Tous.Where(a => a != null).Sum(ReactionsChimiques.Charge);
+                Verifier(proposeR && ReactionsChimiques.Realisee(idR) && MemesCles(Cles(cov), produitsR) && exR.HasValue && exR.Value.type == "reaction" &&
+                         exR.Value.sousTitre.Contains("acide-base") && exR.Value.corps.Contains("doublet") && am.GetActiveAtomCount() == atomesAvant &&
+                         centre != null && chargeTotale == 0,
+                    $"réaction {idR} : produits {string.Join(", ", Cles(cov))}, {ionCentre} chargé {chargeCentre:+0;-0;0} {(centre != null ? "trouvé" : "ABSENT")}, " +
+                    $"charge totale {chargeTotale}, explication « {Plat(exR?.sousTitre ?? "")} »");
+                if (nomIon != null && centre != null)
+                {
+                    string etiquette = Plat(cov.TexteMoleculeDe(centre) ?? "");
+                    var dv = DoubletsVisibles.Instance;
+                    int doubletsCentre = dv != null && dv.Affiches.TryGetValue(centre, out var lc) ? lc.Count : -1;
+                    Verifier(etiquette.Contains(nomIon) && etiquette.Contains("+") && doubletsCentre == (ionCentre == "N" ? 0 : 1),
+                        $"{idR} : étiquette « {etiquette} », {doubletsCentre} doublet(s) sur {ionCentre}<sup>+</sup> (attendu {(ionCentre == "N" ? 0 : 1)})");
+                }
+                if (idR == "acide_eau" || idR == "nh4cl")
+                {
+                    var ionCl = ionsSeuls.FirstOrDefault(a => CovalentBondSystem.ElementDeAtome(a).Symbole == "Cl");
+                    var dv = DoubletsVisibles.Instance;
+                    int doubletsCl = ionCl != null && dv != null && dv.Affiches.TryGetValue(ionCl, out var lcl) ? lcl.Count : -1;
+                    var etiquetteCl = GameObject.FindObjectsOfType<TMPro.TextMeshPro>().Where(t => t.name == "MoleculeName" && Plat(t.text).Contains("chlorure"))
+                        .Select(t => Plat(t.text)).FirstOrDefault();
+                    Verifier(ionCl != null && ReactionsChimiques.Charge(ionCl) == -1 && ionCl.valence == 0 && doubletsCl == 4 && etiquetteCl != null && etiquetteCl.Contains("Cl−"),
+                        $"{idR} : ion chlorure seul (charge {(ionCl != null ? ReactionsChimiques.Charge(ionCl) : 99)}, {doubletsCl} doublets, étiquette « {etiquetteCl} »)");
+                }
+                if (idR == "nh4cl" && centre != null)
+                {
+                    var liés = cov.Molecules.First(m => m.atoms.Contains(centre)).atoms.Where(a => a != centre).ToList();
+                    var anglesNH = new List<float>();
+                    for (int i = 0; i < liés.Count; i++)
+                        for (int j = i + 1; j < liés.Count; j++)
+                            anglesNH.Add(Vector3.Angle(liés[i].transform.position - centre.transform.position, liés[j].transform.position - centre.transform.position));
+                    Verifier(liés.Count == 4 && anglesNH.All(a => Mathf.Abs(a - 109.47f) < 4f),
+                        $"NH₄⁺ tétraédrique : angles {string.Join(", ", anglesNH.Select(a => a.ToString("0")))}°");
+                }
+                Apercu("acidebase_" + idR, x0.transform.position + Vector3.up * 0.2f, 2.2f);
+            }
+            else Verifier(false, $"réaction {idR} : réactifs prêts ({string.Join(", ", Cles(cov))}, choisie {ReactionsChimiques.Choisie})");
+            menu.OnQuitterClicked(); yield return 0.5f;
+        }
+        Verifier(!ReactionsChimiques.IonsSeuls.Any() && GameObject.FindObjectsOfType<TMPro.TextMeshPro>().All(t => !(t.name == "MoleculeName" && t.gameObject.activeInHierarchy)),
+            "Quitter : les ions et leurs étiquettes disparaissent");
+        {
+            menu.OnReactionsClicked(); yield return 0.8f;
+            var choixR = GameObject.Find("ChoixReaction");
+            var boutonsR = ReactionsChimiques.Catalogue.Select(r => GameObject.Find("Choix_" + r.id)?.GetComponent<Collider>()?.bounds).ToList();
+            float basR = boutonsR.Where(x => x.HasValue).Select(x => x.Value.min.y).DefaultIfEmpty(-1f).Min();
+            Verifier(boutonsR.All(x => x.HasValue) && basR > 0.45f && ExplicationLiaison.ZonesCachees == 0,
+                $"liste des {boutonsR.Count} réactions : toutes affichées, la plus basse à {basR:0.00} m du sol, rien de caché par le mode d'emploi");
+            if (choixR != null) Apercu("reaction_choix_12", choixR.transform.position + Vector3.down * 0.4f, 2.3f);
+            menu.OnQuitterClicked(); yield return 0.5f;
+        }
+
         // ================= 6. Mode Défis (niveaux et étoiles)
         log.AppendLine("\n-- 6. Mode Défis : niveaux et étoiles");
         menu.OnQuitterClicked(); yield return 0.5f;
@@ -812,10 +921,23 @@ public static class TestChantiersChimie
             if (dTitre != null) { dTitre.ForceMeshUpdate(); dSprites = dTitre.textInfo.characterInfo.Take(dTitre.textInfo.characterCount).Count(c => c.elementType == TMPro.TMP_TextElementType.Sprite); }
             var dCollege = GameObject.Find("Niveau_college")?.GetComponentInChildren<TMPro.TextMeshPro>();
             var dLycee = GameObject.Find("Niveau_lycee")?.GetComponentInChildren<TMPro.TextMeshPro>();
-            Verifier(Defis.ChoixOuvert && !Defis.Actif && dCollege != null && dLycee != null && GameObject.Find("BoutonEnseignant") != null &&
+            var dExpert = GameObject.Find("Niveau_expert")?.GetComponentInChildren<TMPro.TextMeshPro>();
+            Verifier(Defis.ChoixOuvert && !Defis.Actif && dCollege != null && dLycee != null && dExpert != null && GameObject.Find("BoutonEnseignant") != null &&
                      Plat(dCollege.text).Contains("Collège") && Plat(dCollege.text).Contains("0/21") && Plat(dLycee.text).Contains("0/30") &&
+                     Plat(dExpert.text).Contains("Expert") && Plat(dExpert.text).Contains("0/21") &&
                      am.GetActiveAtomCount() == 0 && menu.GetCurrentMode() == MenuManager.EAppMode.None,
-                $"Défis : choix du niveau « {Plat(dCollege?.text ?? "?")} » / « {Plat(dLycee?.text ?? "?")} »");
+                $"Défis : choix du niveau « {Plat(dCollege?.text ?? "?")} » / « {Plat(dLycee?.text ?? "?")} » / « {Plat(dExpert?.text ?? "?")} »");
+            var bornesNiveaux = new[] { "Niveau_college", "Niveau_lycee", "Niveau_expert", "BoutonEnseignant" }
+                .Select(n => GameObject.Find(n)?.GetComponent<Collider>()?.bounds).ToList();
+            Verifier(bornesNiveaux.All(x => x.HasValue) && Enumerable.Range(0, 3).All(i => bornesNiveaux[i].Value.min.y > bornesNiveaux[i + 1].Value.max.y - 0.001f) &&
+                     bornesNiveaux[3].Value.min.y > 0.5f,
+                $"3 niveaux et le bouton Enseignant les uns sous les autres, au-dessus du sol ({string.Join(", ", bornesNiveaux.Select(x => x.HasValue ? x.Value.center.y.ToString("0.00") : "?"))} m)");
+            // Défis du niveau Expert : les réactions existent, les formules sont des molécules connues
+            var expert = Defis.Niveaux.Length == 3 ? Defis.Niveaux[2].defis : new Defis.Defi[0];
+            Verifier(expert.Length == 7 && expert.Where(d => d.reaction != null).All(d => ReactionsChimiques.Trouver(d.reaction) != null) &&
+                     expert.Count(d => d.type == MenuManager.EBondType.Reaction) == 3 && expert.Select(d => d.id).Distinct().Count() == 7 &&
+                     !expert.Any(d => Defis.Niveaux.Take(2).Any(n => n.defis.Any(x => x.id == d.id))),
+                $"niveau Expert : {expert.Length} défis ({string.Join(", ", expert.Select(d => d.id))}), réactions trouvées, identifiants uniques");
             Verifier(SpriteEtoiles.Pret && dSprites == 9, $"étoiles dessinées dans le texte : {dSprites} images (9 attendues : ★★★ ★★☆ ★☆☆)");
             if (dPanneau != null) Apercu("defis_niveaux", dPanneau.transform.position, 0f);
         }
@@ -1480,6 +1602,51 @@ public static class TestChantiersChimie
         Presser("SupprimerEleve"); yield return 0.4f;
         Verifier(toujoursLa && Eleves.Nombre == 2 && !Eleves.Choisi && Eleves.Courant == Eleves.Invite, "supprimer : au second appui ; le casque redemandera qui joue");
         Verifier(Eleves.Ajouter("Léa", out _).id != lea, "une nouvelle Léa ne reprend pas le numéro de l'ancienne");
+
+        // Liste de classe importée et résultats pour Excel (dossier d'échange séparé : le vrai n'est pas touché)
+        string dossierEssai = Path.Combine(Application.temporaryCachePath, "EssaiFichiersClasse");
+        FichiersClasse.PourTests(dossierEssai);
+        Presser("RetourReglages"); yield return 0.4f;
+        Presser("GererEleves"); yield return 0.4f;
+        Presser("ImporterEleves"); yield return 0.4f;
+        Verifier(Enseignant.Message.Contains("Aucune liste") && File.Exists(Path.Combine(dossierEssai, "LISEZ-MOI.txt")) && TexteDe("DossierEchange").Contains("EssaiFichiersClasse"),
+            $"import sans fichier : « {Enseignant.Message} », mode d'emploi déposé dans le dossier affiché");
+        byte[] Latin1(string t) => t.Select(ch => (byte)ch).ToArray();   // le « CSV (séparateur : point-virgule) » d'Excel en français
+        File.WriteAllBytes(Path.Combine(dossierEssai, "Élèves 5e A.csv"), Latin1("N°;Nom;Prénom;Classe\r\n1;DUPONT;Marie-Ève;5A\r\n2;N'Diaye;Moussa;5A\r\n3;Martin;Inès;5A\r\n4;;Inès;5A\r\n\r\n"));
+        Presser("ImporterEleves"); yield return 0.4f;
+        var importes = new[] { "Marie-Ève DUPONT", "Moussa N'Diaye", "Inès Martin" };
+        Verifier(importes.All(n => IdEleve(n) > 0) && Eleves.Nombre == 6 && Enseignant.Message.Contains("3 élèves ajoutés") && Enseignant.Message.Contains("1 déjà"),
+            $"CSV d'Excel (Windows-1252, titres, numéros) : {string.Join(", ", Eleves.Liste.Select(e => e.nom))} · « {Enseignant.Message} »");
+        Apercu("eleves_import", GameObject.Find("PanneauEnseignant").transform.position, 0f);
+        var unicode = new List<byte> { 0xFF, 0xFE };
+        unicode.AddRange(Encoding.Unicode.GetBytes("Léa\r\nJean Paul\r\n"));
+        var lus16 = FichiersClasse.LireNoms(unicode.ToArray());
+        var lus8 = FichiersClasse.LireNoms(Encoding.UTF8.GetBytes("Liste de la classe de 5e A\nZoé\n   \nzoé\nAna;12\nMaximilien-Alexandre De La Fontaine\n"));
+        Verifier(lus16.SequenceEqual(new[] { "Léa", "Jean Paul" }) && lus8.Count == 3 && lus8[0] == "Zoé" && lus8[1] == "Ana" && lus8[2].Length <= FichiersClasse.LongueurNomMax,
+            $"texte Unicode et UTF-8 : {string.Join(" | ", lus16)} / {string.Join(" | ", lus8)} (titre, doublon, numéro et ligne vide ignorés)");
+        string prefixe = (string)typeof(Defis).GetField("PrefixeEtoiles", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static).GetValue(null);
+        PlayerPrefs.SetInt(Eleves.ClePour(prefixe + "h2", IdEleve("Moussa N'Diaye")), 2);
+        Presser("ExporterResultats"); yield return 0.4f;
+        var classeurs = Directory.GetFiles(dossierEssai, "resultats_*.xlsx");
+        string feuilleXlsx = "";
+        var parties = new List<string>();
+        if (classeurs.Length == 1)
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(classeurs[0]))
+                foreach (var entree in zip.Entries)
+                    using (var lecteur = new StreamReader(entree.Open()))
+                    {
+                        string contenu = lecteur.ReadToEnd();
+                        System.Xml.Linq.XDocument.Parse(contenu);   // XML bien formé, sinon exception
+                        parties.Add(entree.FullName);
+                        if (entree.FullName == "xl/worksheets/sheet1.xml") feuilleXlsx = contenu;
+                    }
+        string ligneMoussa = feuilleXlsx.Split(new[] { "<row " }, System.StringSplitOptions.None).FirstOrDefault(r => r.Contains(">Moussa N&apos;Diaye<")) ?? "";
+        Verifier(classeurs.Length == 1 && parties.Count == 6 && Enseignant.Message.Contains(".xlsx") && Enseignant.Message.Contains("6 lignes")
+                 && System.Text.RegularExpressions.Regex.Matches(feuilleXlsx, "<row ").Count == 7 && feuilleXlsx.Contains("Collège · ") && ligneMoussa.Contains("<v>2</v>"),
+            $"export Excel : {Path.GetFileName(classeurs.FirstOrDefault() ?? "aucun fichier")}, {parties.Count} parties XML valides, « {Enseignant.Message} », 2 étoiles de Moussa dans sa ligne");
+        foreach (string n in importes) Eleves.Supprimer(IdEleve(n));
+        FichiersClasse.PourTests(null);
+        Directory.Delete(dossierEssai, true);
 
         // Grande classe : plusieurs pages
         for (int k = 0; k < 20; k++) Eleves.Ajouter("Zoé " + (char)('A' + k), out _);
