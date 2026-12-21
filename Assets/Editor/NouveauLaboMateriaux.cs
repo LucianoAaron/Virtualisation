@@ -14,7 +14,7 @@ public class NouveauLaboMateriaux : AssetPostprocessor
 {
     const string Textures = NouveauLaboImport.Dossier + "/Textures/";
 
-    public override uint GetVersion() => 3;
+    public override uint GetVersion() => 5;
     public override int GetPostprocessOrder() => 100;   // après le préprocesseur FBX d'URP, qui crée le matériau
 
     // Le modèle importe ses matériaux "via MaterialDescription" : c'est le seul moment où on peut les modifier
@@ -52,6 +52,21 @@ public class NouveauLaboMateriaux : AssetPostprocessor
             case "VIDRO_2":
                 m.SetColor("_BaseColor", new Color(0.62f, 0.62f, 0.62f, 0.25f));
                 Transparent(m);
+                break;
+
+            // Vitres des fenêtres : leurs triangles ne sont pas tous tournés du même côté (une moitié de carreau
+            // grisée, l'autre invisible, et une moitié éclairée autrement que l'autre). Verre clair non éclairé,
+            // identique des deux côtés : on voit la cour au travers, sans reflet du ciel par défaut.
+            case "glass":
+                m.shader = Shader.Find("Universal Render Pipeline/Unlit");
+                m.shaderKeywords = new string[0];
+                m.SetTexture("_BaseMap", null);
+                m.SetColor("_BaseColor", new Color(0.88f, 0.93f, 0.96f, 0.08f));
+                Transparent(m);
+                m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+                m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+                m.SetFloat("_AlphaClip", 0f);
+                m.SetFloat("_Cull", (float)CullMode.Off);
                 break;
         }
     }
