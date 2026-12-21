@@ -23,17 +23,19 @@ public class FondEtiquette : MonoBehaviour
 
     TextMeshPro texte;
     Transform fond;
+    MeshRenderer renduTexte, renduFond;   // gardés : GetComponent à chaque image coûtait sur le Quest
+    float distanceCamera;
     Vector3 positionVoulue, positionAjustee;
     bool ajustee;
 
     public static IReadOnlyList<FondEtiquette> Toutes => toutes;
 
     /// <summary>Étiquette affichée en ce moment (texte non vide, visible).</summary>
-    public bool Visible => texte != null && isActiveAndEnabled && texte.enabled && texte.GetComponent<MeshRenderer>() is MeshRenderer r && r.enabled &&
+    public bool Visible => texte != null && isActiveAndEnabled && texte.enabled && renduTexte != null && renduTexte.enabled &&
                            !string.IsNullOrEmpty(texte.text) && fond != null && fond.gameObject.activeSelf;
 
     /// <summary>Emprise du cartouche dans le monde.</summary>
-    public Bounds Emprise => fond != null ? fond.GetComponent<Renderer>().bounds : new Bounds(transform.position, Vector3.zero);
+    public Bounds Emprise => renduFond != null ? renduFond.bounds : new Bounds(transform.position, Vector3.zero);
     /// <summary>Décalage appliqué pour éviter une autre étiquette (m), pour les tests.</summary>
     public float Decalage => ajustee ? Vector3.Distance(transform.TransformVector(positionAjustee - positionVoulue), Vector3.zero) : 0f;
 
@@ -47,6 +49,7 @@ public class FondEtiquette : MonoBehaviour
     void Awake()
     {
         texte = GetComponent<TextMeshPro>();
+        renduTexte = GetComponent<MeshRenderer>();
         if (materiau == null)
         {
             var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
@@ -62,6 +65,7 @@ public class FondEtiquette : MonoBehaviour
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         r.receiveShadows = false;
         fond = q.transform;
+        renduFond = r;
     }
 
     void OnEnable() { if (!toutes.Contains(this)) toutes.Add(this); }
@@ -76,13 +80,12 @@ public class FondEtiquette : MonoBehaviour
     void AjusterFond()
     {
         if (texte == null || fond == null) return;
-        var rendu = texte.GetComponent<MeshRenderer>();
+        var rendu = renduTexte;
         bool montrer = !string.IsNullOrEmpty(texte.text) && texte.enabled;
         if (fond.gameObject.activeSelf != montrer) fond.gameObject.SetActive(montrer);
         if (!montrer) return;
         // Le cartouche suit l'état du texte (caché pendant une pause : renderer désactivé)
-        var rf = fond.GetComponent<MeshRenderer>();
-        if (rendu != null && rf.enabled != rendu.enabled) rf.enabled = rendu.enabled;
+        if (rendu != null && renduFond.enabled != rendu.enabled) renduFond.enabled = rendu.enabled;
         if (texte.havePropertiesChanged) texte.ForceMeshUpdate();   // sinon textBounds a une image de retard
         var b = texte.textBounds;   // repère local du texte
         if (b.size.x <= 0f || b.size.y <= 0f) { fond.gameObject.SetActive(false); return; }
@@ -106,9 +109,13 @@ public class FondEtiquette : MonoBehaviour
             t.localPosition = f.positionVoulue;
             f.ajustee = false;
         }
-        var visibles = toutes.Where(f => f != null && f.Visible).OrderByDescending(f => f.priorite)
-                             .ThenBy(f => Vector3.Distance(cam.transform.position, f.transform.position)).ToList();
-        var placees = new List<Rect>();
+        // Listes réutilisées d'une image à l'autre (pas d'allocation) ; priorité décroissante, puis les plus proches d'abord
+        visibles.Clear();
+        placees.Clear();
+        Vector3 oeil = cam.transform.position;
+        foreach (var f in toutes)
+            if (f != null && f.Visible) { f.distanceCamera = Vector3.Distance(oeil, f.transform.position); visibles.Add(f); }
+        visibles.Sort(ParOrdre);
         foreach (var f in visibles)
         {
             f.AjusterFond();
@@ -117,9 +124,10 @@ public class FondEtiquette : MonoBehaviour
             float monte = 0f;   // en pixels
             for (int essai = 0; essai < 8; essai++)
             {
-                var gene = placees.Where(p => p.Overlaps(r)).ToList();
-                if (gene.Count == 0) break;
-                float dy = gene.Max(p => p.yMax) - r.yMin + r.height * 0.12f;   // juste au-dessus, petit écart
+                float plusHaut = float.MinValue;
+                foreach (var p in placees) if (p.Overlaps(r)) plusHaut = Mathf.Max(plusHaut, p.yMax);
+                if (plusHaut == float.MinValue) break;
+                float dy = plusHaut - r.yMin + r.height * 0.12f;   // juste au-dessus, petit écart
                 r.y += dy;
                 monte += dy;
             }
@@ -135,6 +143,11 @@ public class FondEtiquette : MonoBehaviour
             placees.Add(r);
         }
     }
+
+    static readonly List<FondEtiquette> visibles = new List<FondEtiquette>();
+    static readonly List<Rect> placees = new List<Rect>();
+    static readonly System.Comparison<FondEtiquette> ParOrdre = (a, b) =>
+        a.priorite != b.priorite ? b.priorite.CompareTo(a.priorite) : a.distanceCamera.CompareTo(b.distanceCamera);
 
     /// <summary>Emprise du cartouche à l'écran (pour les tests).</summary>
     public Rect RectEcran(Camera cam) => Ecran(cam, Emprise, out _);

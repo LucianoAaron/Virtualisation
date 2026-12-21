@@ -169,8 +169,26 @@ public class IonBondSystem : MonoBehaviour
     private readonly List<TextMeshPro> etiquettes = new List<TextMeshPro>();
     private bool nettoyageEnCours;
 
-    /// <summary>Une étiquette par cristal, et une par groupe d'ions liés hors cristal : formule, nom, charge.</summary>
+    // Les groupes et leurs textes sont recalculés 10 fois par seconde (ou dès qu'une liaison change) ; seule la position suit chaque image
+    private readonly List<List<Transform>> placesEtiquettes = new List<List<Transform>>();
+    private float prochainesEtiquettes;
+    private int signatureEtiquettes = -1;
+
     void MettreAJourEtiquettes()
+    {
+        int signature = liaisonsIoniques.Count * 1000 + cristaux.Count;
+        if (Time.time >= prochainesEtiquettes || signature != signatureEtiquettes)
+        {
+            prochainesEtiquettes = Time.time + 0.1f;
+            signatureEtiquettes = signature;
+            RecalculerEtiquettes();
+        }
+        for (int i = 0; i < placesEtiquettes.Count && i < etiquettes.Count; i++)
+            if (etiquettes[i] != null && etiquettes[i].gameObject.activeSelf) EtiquetteChimie.Placer(etiquettes[i], placesEtiquettes[i]);
+    }
+
+    /// <summary>Une étiquette par cristal, et une par groupe d'ions liés hors cristal : formule, nom, charge.</summary>
+    void RecalculerEtiquettes()
     {
         var groupes = new List<(List<IonAtomController> ions, bool cristal)>();
         var places = new HashSet<IonAtomController>();
@@ -212,8 +230,11 @@ public class IonBondSystem : MonoBehaviour
                 groupes[i].cristal);
             if (t.text != texte) t.text = texte;
             if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
-            EtiquetteChimie.Placer(t, groupes[i].ions.Select(ion => ion.transform));
+            if (i == placesEtiquettes.Count) placesEtiquettes.Add(new List<Transform>());
+            placesEtiquettes[i].Clear();
+            foreach (var ion in groupes[i].ions) placesEtiquettes[i].Add(ion.transform);
         }
+        if (placesEtiquettes.Count > groupes.Count) placesEtiquettes.RemoveRange(groupes.Count, placesEtiquettes.Count - groupes.Count);
         for (int i = groupes.Count; i < etiquettes.Count; i++)
             if (etiquettes[i] != null && etiquettes[i].gameObject.activeSelf) etiquettes[i].gameObject.SetActive(false);
     }
@@ -229,12 +250,8 @@ public class IonBondSystem : MonoBehaviour
 
     void TrouverAtomesScene()
     {
-        IonAtomController[] atomesTrouves = FindObjectsOfType<IonAtomController>();
-        foreach (var atome in atomesTrouves)
-        {
-            if (!atomes.Contains(atome)) 
-                atomes.Add(atome);
-        }
+        foreach (var atome in IonAtomController.Tous)
+            if (atome != null && atome.gameObject.activeInHierarchy && !atomes.Contains(atome)) atomes.Add(atome);
         atomes.RemoveAll(a => a == null);
     }
 
@@ -304,11 +321,20 @@ public class IonBondSystem : MonoBehaviour
                         (a.PeutFormerLiaisonIonique(x) || x.PeutFormerLiaisonIonique(a)) &&
                         Vector3.Distance(a.GetNoyauPosition(), x.GetNoyauPosition()) <= distanceAttraction);
 
-    bool SontLies(IonAtomController a, IonAtomController b) =>
-        liaisonsIoniques.Any(l => (l.cation == a && l.anion == b) || (l.cation == b && l.anion == a));
+    // Boucles simples plutôt que LINQ : appelées pour chaque paire d'atomes, à chaque image
+    bool SontLies(IonAtomController a, IonAtomController b)
+    {
+        foreach (var l in liaisonsIoniques)
+            if ((l.cation == a && l.anion == b) || (l.cation == b && l.anion == a)) return true;
+        return false;
+    }
 
-    bool EnTransfert(IonAtomController a, IonAtomController b) =>
-        transfertsEnCours.Concat(transfertsEnAttente).Any(t => t.donneur == a || t.accepteur == a || t.donneur == b || t.accepteur == b);
+    bool EnTransfert(IonAtomController a, IonAtomController b)
+    {
+        foreach (var t in transfertsEnCours) if (t.donneur == a || t.accepteur == a || t.donneur == b || t.accepteur == b) return true;
+        foreach (var t in transfertsEnAttente) if (t.donneur == a || t.accepteur == a || t.donneur == b || t.accepteur == b) return true;
+        return false;
+    }
 
     /// <summary>Ions reliés (directement ou non) à cet ion par des liaisons ioniques, lui compris.</summary>
     public List<IonAtomController> GroupeDe(IonAtomController depart)
@@ -486,6 +512,7 @@ public class IonBondSystem : MonoBehaviour
         lumiereFlash.type = LightType.Point;
         lumiereFlash.color = Color.white;
         lumiereFlash.intensity = 3f;
+        lumiereFlash.cullingMask = DecorAllege.MasqueLueur;
         lumiereFlash.range = 0.8f;   // éclair local (à 5 m, il illuminait toute la salle)
         
         StartCoroutine(AnimerFlash(flash, lumiereFlash));
@@ -534,6 +561,7 @@ public class IonBondSystem : MonoBehaviour
 
     void GererLiaisonsElectrostatiques()
     {
+        if (liaisonsIoniques.Count == 0) return;
         foreach (var liaison in liaisonsIoniques.ToList())
         {
             if (liaison.cation == null || liaison.anion == null)
@@ -631,7 +659,9 @@ public class IonBondSystem : MonoBehaviour
     void GererFormationCristaux()
     {
         // Rechercher groupes d'ions proches pour formation de cristaux
-        List<IonAtomController> ionsLibres = atomes.Where(a => a.estIon && !EstDansCristal(a)).ToList();
+        var ionsLibres = tamponIonsLibres;
+        ionsLibres.Clear();
+        foreach (var a in atomes) if (a.estIon && !EstDansCristal(a)) ionsLibres.Add(a);
         
         foreach (var ion in ionsLibres)
         {
@@ -648,6 +678,7 @@ public class IonBondSystem : MonoBehaviour
         }
         
         // Mettre à jour cristaux existants
+        if (cristaux.Count > 0)
         foreach (var cristal in cristaux.ToList())
         {
             MettreAJourCristal(cristal);
@@ -656,12 +687,18 @@ public class IonBondSystem : MonoBehaviour
 
     bool EstDansCristal(IonAtomController ion)
     {
-        return cristaux.Any(c => c.ions.Contains(ion));
+        foreach (var c in cristaux) if (c.ions.Contains(ion)) return true;
+        return false;
     }
+
+    // Listes réutilisées à chaque image (CreerCristal recopie les ions qu'on lui donne)
+    private readonly List<IonAtomController> tamponIonsLibres = new List<IonAtomController>();
+    private readonly List<IonAtomController> tamponIonsProches = new List<IonAtomController>();
 
     List<IonAtomController> TrouverIonsProches(IonAtomController ionCentre, float rayonRecherche)
     {
-        List<IonAtomController> ionsProches = new List<IonAtomController>();
+        var ionsProches = tamponIonsProches;
+        ionsProches.Clear();
         Vector3 positionCentre = ionCentre.GetNoyauPosition();
         
         foreach (var autreIon in atomes)

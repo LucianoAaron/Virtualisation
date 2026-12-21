@@ -47,7 +47,7 @@ public class LiaisonsHydrogene : MonoBehaviour
     /// <summary>Efface les liaisons hydrogène (nettoyage de la scène).</summary>
     public static void ToutEffacer()
     {
-        if (instance == null) return;
+        if (instance == null || instance.liaisons.Count == 0) return;
         foreach (var l in instance.liaisons.ToList()) instance.Rompre(l, false);
     }
 

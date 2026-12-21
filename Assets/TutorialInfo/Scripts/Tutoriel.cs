@@ -279,7 +279,7 @@ public class Tutoriel : MonoBehaviour
             {
                 var am = menu != null ? menu.atomManager : null;
                 if (am != null && am.GetActiveAtomCount() > 0) { Reussir(); break; }
-                var caseH = FindObjectsOfType<AtomClickable>().FirstOrDefault(c => !c.isInScene && c.elementName == "Hydrogen");
+                if (caseH == null) caseH = FindObjectsOfType<AtomClickable>().FirstOrDefault(c => !c.isInScene && c.elementName == "Hydrogen");
                 var r = caseH != null ? caseH.GetComponent<Renderer>() : null;
                 if (r != null) Montrer(r.bounds.center + Vector3.up * (r.bounds.extents.y + 0.03f));
                 break;
@@ -309,12 +309,16 @@ public class Tutoriel : MonoBehaviour
 
     // ---------- Aides ----------
 
+    AtomClickable caseH;
+    static Transform origine;
+
     static Transform Origine()
     {
+        if (origine != null) return origine;
         var o = FindObjectOfType<Unity.XR.CoreUtils.XROrigin>();
-        if (o != null) return o.transform;
+        if (o != null) return origine = o.transform;
         var cc = FindObjectOfType<CharacterController>();
-        return cc != null ? cc.transform : null;
+        return origine = cc != null ? cc.transform : null;
     }
 
     static float Lacet()

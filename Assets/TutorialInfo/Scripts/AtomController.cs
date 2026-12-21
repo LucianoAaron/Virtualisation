@@ -30,6 +30,11 @@ public class AtomController : MonoBehaviour
     private RotationCouches[] couchesElectrons;
     private float[] vitessesRotationInitiales;
 
+    /// <summary>Atomes présents : les systèmes de liaison les relisent à chaque image (FindObjectsOfType coûtait cher sur le Quest).</summary>
+    public static readonly System.Collections.Generic.List<AtomController> Tous = new System.Collections.Generic.List<AtomController>();
+    void Awake() => Tous.Add(this);
+    void OnDestroy() => Tous.Remove(this);
+
     void Start()
     {
         InitialiserAtome();
@@ -83,6 +88,7 @@ public class AtomController : MonoBehaviour
                 lumiereNoyau.range = 0.35f;   // lueur autour de l'atome (à 3 m, elle teintait toute la salle)
                 lumiereNoyau.intensity = 1f;
             }
+            lumiereNoyau.cullingMask = DecorAllege.MasqueLueur;   // n'éclaire pas les murs (calcul inutile sur toute l'image)
         }
 
         AppliquerEtatVisuel();

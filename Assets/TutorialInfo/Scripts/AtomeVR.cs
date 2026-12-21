@@ -37,6 +37,8 @@ public class AtomeVR : MonoBehaviour
     {
         AtomeVR vr = atome.GetComponent<AtomeVR>();
         if (vr == null) vr = atome.AddComponent<AtomeVR>();
+        // Pas d'ombre projetée : le toit met déjà la salle à l'ombre du soleil, elles ne se voyaient pas et coûtaient cher
+        foreach (var r in atome.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         float rayonVisuel = vr.NormaliserVisuel();
         vr.RayonVisuel = rayonVisuel;
         vr.PreparerEtiquette();

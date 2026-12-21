@@ -259,6 +259,8 @@ public partial class Enseignant : MonoBehaviour
 
         Bouton("GererEleves", $"<color=#FFC857><b>Élèves ({Eleves.Nombre})</b></color>", new Vector3(0.95f, 0.7f, 0f), new Vector2(0.5f, 0.14f), 0.36f,
                () => { pageEleves = 0; AllerPage(Etape.Eleves); });
+        Bouton("Fluidite", Fluidite.Visible ? "<color=#7CFC8A>Fluidité : affichée</color>" : "Fluidité : cachée", new Vector3(-0.95f, 0.7f, 0f), new Vector2(0.5f, 0.14f), 0.3f,
+               () => { Fluidite.Basculer(); Construire(); });
 
         // Niveau imposé
         Texte("LibelleNiveau", "Niveau des défis", new Vector3(0f, 0.52f, 0f), 0.32f, new Vector2(2f, 0.1f));

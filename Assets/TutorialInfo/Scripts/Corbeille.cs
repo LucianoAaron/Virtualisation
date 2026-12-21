@@ -94,9 +94,11 @@ public class Corbeille : MonoBehaviour
         return c;
     }
 
+    Transform etiquette;
+
     void Update()
     {
-        var etiquette = transform.Find("EtiquetteCorbeille");
+        if (etiquette == null) etiquette = transform.Find("EtiquetteCorbeille");
         if (etiquette != null) EtiquetteChimie.TournerVersJoueur(etiquette);
     }
 

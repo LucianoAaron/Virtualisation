@@ -203,17 +203,17 @@ public class CovalentBondSystem : MonoBehaviour
 
     void TrouverAtomesScene()
     {
-        AtomController[] atomesTrouves = FindObjectsOfType<AtomController>();
-        foreach (var atome in atomesTrouves)
-        {
-            if (!atomes.Contains(atome)) atomes.Add(atome);
-        }
+        foreach (var atome in AtomController.Tous)
+            if (atome != null && atome.gameObject.activeInHierarchy && !atomes.Contains(atome)) atomes.Add(atome);
         atomes.RemoveAll(a => a == null);
     }
 
     // Supprime les liaisons dont un atome a été détruit (ex : AtomManager remplace le plus ancien)
     void PurgerLiaisonsOrphelines()
     {
+        bool orpheline = false;   // cas rare : on ne copie la liste que s'il y a quelque chose à purger
+        foreach (var l in liaisons) if (l.atome1 == null || l.atome2 == null) { orpheline = true; break; }
+        if (!orpheline) return;
         HashSet<Molecule> moleculesTouchees = new HashSet<Molecule>();
 
         foreach (var liaison in liaisons.ToList())
@@ -981,6 +981,7 @@ public class CovalentBondSystem : MonoBehaviour
 
     void AnimerFormes()
     {
+        if (miseEnForme.Count == 0) return;
         foreach (var kv in miseEnForme.ToList())
         {
             var m = kv.Key;

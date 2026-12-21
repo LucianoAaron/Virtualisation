@@ -40,7 +40,10 @@ public class IndicateurValence : MonoBehaviour
         if (covalent == null) covalent = GetComponent<AtomController>();
         if (ionique == null) ionique = GetComponent<IonAtomController>();
 
-        string t = Calculer();
+        // Le texte n'est reconstruit que si l'état de l'atome change (avant : une chaîne neuve par atome et par image)
+        int etat = Etat();
+        if (etat != etatAffiche) { etatAffiche = etat; texteCalcule = Calculer(); }
+        string t = texteCalcule;
         if (t == null) { if (texte.gameObject.activeSelf) texte.gameObject.SetActive(false); return; }
         if (!texte.gameObject.activeSelf) texte.gameObject.SetActive(true);
         if (texte.text != t) texte.text = t;
@@ -48,6 +51,22 @@ public class IndicateurValence : MonoBehaviour
         float rayon = vr != null ? vr.RayonVisuel : 0.12f;
         texte.transform.position = transform.position + Vector3.down * (rayon + Ecart);
         EtiquetteChimie.TournerVersJoueur(texte.transform);
+    }
+
+    int etatAffiche = int.MinValue;
+    string texteCalcule;
+
+    int Etat()
+    {
+        if (covalent != null && covalent.enabled)
+        {
+            int libres = Mathf.Max(0, covalent.valence - covalent.liaisonsActives);
+            bool complete = libres == 0 && systeme != null && systeme.MoleculeDe(covalent) is Molecule m && CovalentBondSystem.EstComplete(m);
+            return 1 + libres * 2 + (complete ? 1 : 0);
+        }
+        if (ionique != null && ionique.enabled)
+            return -1000 - ((ionique.chargeFormelle + 20) * 4 + (ionique.PeutDonner ? 1 : 0) + (ionique.PeutRecevoir ? 2 : 0));
+        return 0;
     }
 
     string Calculer()

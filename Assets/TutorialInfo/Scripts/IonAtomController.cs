@@ -44,6 +44,11 @@ public class IonAtomController : MonoBehaviour
     private Coroutine animationEnCours;
     private Vector3 echelleInitiale;            // Échelle du prefab à l'état neutre
 
+    /// <summary>Atomes présents : les systèmes de liaison les relisent à chaque image (FindObjectsOfType coûtait cher sur le Quest).</summary>
+    public static readonly System.Collections.Generic.List<IonAtomController> Tous = new System.Collections.Generic.List<IonAtomController>();
+    void Awake() => Tous.Add(this);
+    void OnDestroy() => Tous.Remove(this);
+
     void Start()
     {
         InitialiserAtome();
@@ -92,6 +97,7 @@ public class IonAtomController : MonoBehaviour
                 lumiereAtome.range = 0.35f;   // lueur autour de l'atome (à 4 m, elle teintait toute la salle)
                 lumiereAtome.intensity = 0.5f;
             }
+            lumiereAtome.cullingMask = DecorAllege.MasqueLueur;   // n'éclaire pas les murs (calcul inutile sur toute l'image)
         }
 
         // Sauvegarder matériaux originaux
