@@ -453,6 +453,28 @@ public static class TestChantiersChimie
                 $"H lâché dans la corbeille : retiré ({am.GetActiveAtomCount()} atome restant), O de nouveau libre « {Plat(indO2)} »");
             menu.OnVisualiserAtomeClicked(); yield return 0.3f;
             Verifier(!Corbeille.Visible, "pas de corbeille en mode visualisation");
+
+            // Vraie poubelle : boîte de collision, posée au sol, déplaçable, et elle garde la place choisie
+            var poubelle = Corbeille.Instance;
+            var boite = poubelle.GetComponent<BoxCollider>();
+            var corpsP = poubelle.GetComponent<Rigidbody>();
+            Verifier(boite != null && !boite.isTrigger && corpsP != null && !corpsP.isKinematic &&
+                     poubelle.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRGrabInteractable>() != null &&
+                     poubelle.GetComponentsInChildren<MeshRenderer>().Any(r => r.transform.parent?.name == "Modele" && r.GetComponent<MeshFilter>()?.sharedMesh != null),
+                $"corbeille : boîte {boite?.size:F2}, corps physique, attrapable, modèle de poubelle ({string.Join(", ", poubelle.GetComponentsInChildren<MeshRenderer>().Where(r => r.transform.parent?.name == "Modele").Select(r => r.name))})");
+            menu.OnLiaisonCovalenteClicked(); yield return 1f;
+            Vector3 posee = Corbeille.Position;
+            Verifier(Mathf.Abs(posee.y - 0.225f) < 0.03f, $"corbeille stable sur le sol après 1 s (centre à {posee.y:F3} m)");
+            Vector3 versAtomes = am.SpawnPoint.position - posee; versAtomes.y = 0f;
+            Vector3 ailleurs = posee + versAtomes.normalized * 0.5f;
+            corpsP.position = ailleurs; poubelle.transform.position = ailleurs;
+            poubelle.PoseeParLeJoueur();   // comme si le joueur l'avait lâchée là
+            yield return 0.5f;
+            menu.OnVisualiserAtomeClicked(); yield return 0.3f;
+            menu.OnLiaisonCovalenteClicked(); yield return 0.5f;
+            Verifier(Corbeille.Visible && Vector3.Distance(Corbeille.Position, ailleurs) < 0.1f,
+                $"corbeille déplacée : elle garde sa place quand on revient en mode liaison ({Vector3.Distance(Corbeille.Position, ailleurs):F2} m de l'endroit choisi)");
+            menu.OnVisualiserAtomeClicked(); yield return 0.3f;
         }
 
         log.AppendLine("\n-- 3b. Ionique Na + Cl");

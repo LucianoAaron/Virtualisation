@@ -58,7 +58,7 @@ public class FondEtiquette : MonoBehaviour
         }
         var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
         q.name = "Fond";
-        Destroy(q.GetComponent<Collider>());
+        DestroyImmediate(q.GetComponent<Collider>());   // tout de suite : sous un objet physique (corbeille), un collider non convexe est refusé
         q.transform.SetParent(transform, false);
         var r = q.GetComponent<MeshRenderer>();
         r.sharedMaterial = materiau;
