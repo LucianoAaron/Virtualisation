@@ -942,8 +942,11 @@ public static class TestChantiersChimie
             if (dPanneau != null) Apercu("defis_niveaux", dPanneau.transform.position, 0f);
         }
 
-        // Menu pendant le choix du niveau : il se referme, pas de pause
-        menu.ToggleMenuVisibility(); yield return 0.3f;
+        // Menu pendant le choix du niveau : il se referme, pas de pause (ici avec le geste de la main, comme sans manette)
+        int gestesAvant = MenuMains.Gestes;
+        MenuMains.Basculer(); yield return 0.3f;
+        Verifier(Object.FindObjectOfType<MenuMains>() != null && MenuMains.Gestes == gestesAvant + 1 && menu.menuRoot != null && menu.menuRoot.activeSelf,
+            "geste « menu » de la main : MenuMains installé, le menu s'ouvre comme avec le bouton de la manette");
         Verifier(!Defis.ChoixOuvert && menu.TexteBandeauPause == null, "Menu pendant le choix du niveau : le choix se referme, rien en pause");
         menu.ToggleMenuVisibility(); yield return 0.2f;
         menu.OnDefisClicked(); yield return 0.5f;

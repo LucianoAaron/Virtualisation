@@ -151,7 +151,8 @@ public class Tutoriel : MonoBehaviour
                 titre = "Bienvenue au labo de chimie !";
                 corps = "En deux minutes, tu vas apprendre les gestes de base.\n" +
                         "Pour appuyer sur un bouton : vise-le avec le <color=#FFC857>rayon</color> qui sort de ta manette, " +
-                        "puis appuie sur la <color=#FFC857>gâchette</color> (sous ton index).";
+                        "puis appuie sur la <color=#FFC857>gâchette</color> (sous ton index).\n" +
+                        "<size=85%><color=#9FB0C8>Sans manette, avec les mains : vise avec la main et pince le pouce et l'index.</color></size>";
                 bouton = "Commencer";
                 break;
             case 1:
@@ -169,6 +170,7 @@ public class Tutoriel : MonoBehaviour
             case 3:
                 titre = "Ouvrir le menu";
                 corps = "Appuie sur le <color=#FFC857>bouton Menu</color> de la manette gauche (le petit bouton plat, près de X et Y).\n" +
+                        "Avec les mains : tourne ta <color=#FFC857>paume gauche</color> vers toi, puis <color=#FFC857>pince</color> le pouce et l'index.\n" +
                         "<size=85%><color=#9FB0C8>Il ouvre le menu à tout moment ; une activité en cours se met en pause.</color></size>";
                 break;
             case 4:
@@ -188,7 +190,7 @@ public class Tutoriel : MonoBehaviour
                 break;
             default:
                 titre = "Bravo, tu es prêt !";
-                corps = "Ouvre le menu avec le <color=#FFC857>bouton Menu</color> et choisis une activité : " +
+                corps = "Ouvre le menu avec le <color=#FFC857>bouton Menu</color> (ou paume gauche vers toi et pincer) et choisis une activité : " +
                         "<b>Réaliser liaison</b>, <b>Réactions</b> ou <b>Défis</b>.\n" +
                         "<size=85%><color=#9FB0C8>Le tutoriel reste disponible dans le menu.</color></size>";
                 bouton = "Terminer";

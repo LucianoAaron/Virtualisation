@@ -112,6 +112,9 @@ Avec plusieurs casques, chaque casque a ses propres scores : exportez les résul
 - **Hygiène** : nettoyez la mousse et les manettes avec une lingette sans alcool, et les lentilles avec un chiffon microfibre sec.
 - **Premier lancement** : un tutoriel apprend à se déplacer, à attraper un atome et à utiliser le menu. Le mode enseignant permet de le remontrer à chaque lancement (pratique quand les élèves se passent le casque) ou de le supprimer.
 - **Pendant l'activité**, le bouton **Menu** de la manette met en pause et ouvre le menu (Visualiser un atome, Réaliser une liaison, Réactions, Défis, Quitter).
+- **Sans manettes**, Atomia se joue aussi avec les mains : on vise avec la main et on **pince le pouce et l'index** pour appuyer ou attraper.
+  Pour ouvrir le menu, tourner la **paume gauche vers soi** puis pincer. Avec les mains, on se déplace en marchant réellement dans la zone de jeu
+  (le joystick n'existe pas) : les manettes restent plus pratiques pour une première séance.
 - **Projection** : pour que la classe voie ce que voit l'élève, utilisez la fonction **Partager / Caster** du casque vers un téléphone, une tablette ou un ordinateur.
 - Atomia fonctionne **sans Internet** et ne collecte aucune donnée. Les prénoms et les scores restent dans le casque.
 
