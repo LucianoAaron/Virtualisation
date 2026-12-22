@@ -26,6 +26,7 @@ public static class BuildAndroid
         PlayerSettings.bundleVersion = Version;
         PlayerSettings.Android.bundleVersionCode = CodeVersion;
         PlayerSettings.Android.forceInternetPermission = false;
+        PlayerSettings.bakeCollisionMeshes = true;   // collisions convexes des objets attrapables calculées au build
         var icone = AssetDatabase.LoadAssetAtPath<Texture2D>(Icone);
         if (icone != null) PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { icone });
         else Debug.LogWarning("[BuildAndroid] Icône introuvable : " + Icone);

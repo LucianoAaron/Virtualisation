@@ -1679,6 +1679,9 @@ public static class TestChantiersChimie
         var objets = ObjetsAttrapables.Objets.Where(o => o != null).ToList();
         Verifier(objets.Count >= 100 && objets.All(o => o.useGravity && !o.isKinematic && o.GetComponent<UnityEngine.XR.Interaction.Toolkit.XRGrabInteractable>() != null),
             $"{objets.Count} objets attrapables avec gravité ({string.Join(", ", objets.Select(o => System.Text.RegularExpressions.Regex.Replace(o.name, "_[0-9]+$", "")).Distinct())})");
+        int collisions = objets.Sum(o => o.GetComponentsInChildren<Collider>().Length);
+        Verifier(ObjetsAttrapables.ConvexesAuLancement == 0 && objets.All(o => o.GetComponentsInChildren<MeshCollider>().All(mc => mc.convex)),
+            $"collisions convexes préparées dans la scène ({ObjetsAttrapables.ConvexesAuLancement} à recalculer au lancement, impossible sur le casque ; {collisions} colliders)");
         var livres = objets.Where(o => o.name.StartsWith("Livre_")).ToList();
         Verifier(livres.Count >= 34 && livres.All(l => l.GetComponentsInChildren<Renderer>().Select(r => r.bounds).Aggregate((x, y) => { x.Encapsulate(y); return x; }).size.magnitude < 0.9f),
             $"{livres.Count} livres attrapables un par un");

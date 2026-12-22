@@ -25,9 +25,13 @@ public class ObjetsAttrapables : MonoBehaviour
     /// <summary>Objets créés au lancement (pour les tests).</summary>
     public static readonly List<Rigidbody> Objets = new List<Rigidbody>();
 
+    /// <summary>MeshColliders qu'il a fallu passer en convexe au lancement (0 attendu : impossible sur le casque).</summary>
+    public static int ConvexesAuLancement { get; private set; }
+
     void Start()
     {
         Objets.Clear();
+        ConvexesAuLancement = 0;
         foreach (var g in groupes)
         {
             var pieces = g.pieces.Where(p => p != null).ToList();
@@ -42,7 +46,9 @@ public class ObjetsAttrapables : MonoBehaviour
             foreach (var p in pieces)
             {
                 p.SetParent(racine, true);
-                foreach (var mc in p.GetComponents<MeshCollider>()) mc.convex = true;   // obligatoire pour un objet mobile
+                // Obligatoire pour un objet mobile. Déjà réglé dans la scène (PreparerCollisionsAttrapables) : sur le casque,
+                // les modèles ne sont pas lisibles et Unity ne pourrait pas recalculer la collision ici.
+                foreach (var mc in p.GetComponents<MeshCollider>()) if (!mc.convex) { mc.convex = true; ConvexesAuLancement++; }
             }
 
             var corps = racine.gameObject.AddComponent<Rigidbody>();
